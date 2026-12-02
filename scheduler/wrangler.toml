@@ -13,7 +13,8 @@ crons = ["0 8 * * *"]
 # Full pipeline (scrape, compare, insert, pp):
 PIPELINE_PLACE_IDS = "605"
 # Scrape and compare only, no database (inserter, pp):
-SCRAPE_COMPARE_PLACE_IDS = ""
+# 3294 = Genk
+SCRAPE_COMPARE_PLACE_IDS = "3294"
 
 [observability]
 enabled = true
