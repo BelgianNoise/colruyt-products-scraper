@@ -2,28 +2,28 @@ package internal
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	shared "shared/pkg"
+	util "shared/pkg/file-store/util"
 	"time"
 
 	_ "github.com/lib/pq"
 )
 
-func InsertLatestData() error {
+func InsertLatestData(placeID string) error {
 	db, dbError := shared.CreateDBInstance()
 	if dbError != nil {
 		return dbError
 	}
 	defer db.Close()
 
-	err := InsertProductsAndPrices(db)
+	err := InsertProductsAndPrices(db, placeID)
 	if err != nil {
 		return err
 	}
 
 	fmt.Println("Upserting promotions ...")
-	err = UpsertPromotionData(db)
+	err = UpsertPromotionData(db, placeID)
 	if err != nil {
 		return err
 	}
@@ -31,15 +31,13 @@ func InsertLatestData() error {
 	return nil
 }
 
-func InsertProductsAndPrices(
-	db *sql.DB,
-) error {
-	key, err := shared.GetLatestProductsKey(shared.GCSBucket)
+func InsertProductsAndPrices(db *sql.DB, placeID string) error {
+	key, err := util.GetLatestProductsKey(placeID)
 	if err != nil {
 		return err
 	}
 	fmt.Println("==========      Inserting data from", key)
-	products, err := shared.GetProducts(shared.GCSBucket, key)
+	products, err := util.GetProductsFromFileStore(placeID, key)
 	if err != nil {
 		return err
 	}
@@ -58,7 +56,7 @@ func InsertProductsAndPrices(
 	}
 
 	fmt.Println("Starting insertion of", len(products), "products and prices")
-	time, err := shared.GetTimeFromKey(key)
+	time, err := shared.ParseProductsFileName(key)
 	if err != nil {
 		return err
 	}
@@ -88,33 +86,12 @@ func InsertProductsAndPrices(
 }
 
 // Why we upsert ? : https://github.com/BelgianNoise/colruyt-products-scraper/issues/15
-func UpsertPromotionData(
-	db *sql.DB,
-) error {
-	promotionObjects, err := shared.ListBucketObjectsInTimeRange(
-		shared.GCSBucket,
-		"promotions/",
-		time.Now().Add(48*time.Hour*-1),
-		time.Now(),
-	)
+func UpsertPromotionData(db *sql.DB, placeID string) error {
+	promotions, err := util.GetPromotionsFromFileStore(placeID, time.Now().Add(-48*time.Hour))
 	if err != nil {
 		return err
 	}
-
-	fmt.Println("Found", len(promotionObjects), "promotions in storage to upsert")
-	var promotions []shared.Promotion
-	for _, object := range promotionObjects {
-		data, err := shared.GetObjectFromBucket(shared.GCSBucket, object)
-		if err != nil {
-			return err
-		}
-		var promotion shared.Promotion
-		err = json.Unmarshal(data, &promotion)
-		if err != nil {
-			return err
-		}
-		promotions = append(promotions, promotion)
-	}
+	fmt.Println("Found", len(promotions), "promotions in storage to upsert")
 
 	if len(promotions) == 0 {
 		fmt.Println("No new promotions to upsert")

@@ -14,6 +14,7 @@ import (
 // So we don't need to do the hokey pokey with proxies, and we can just
 // run sequentially.
 func GetAllPromotions(
+	placeID string,
 	products []shared.Product,
 ) (
 	promotions []shared.Promotion,
@@ -46,7 +47,7 @@ func GetAllPromotions(
 	var promotionsScraped = map[string]shared.Promotion{}
 	for id, _ := range promotionIDMap {
 		if _, ok := promotionsScraped[id]; !ok {
-			promo, err := GetOnePromotion(id, useProxies, APIKey)
+			promo, err := GetOnePromotion(placeID, id, useProxies, APIKey)
 			if err == nil {
 				promotionsScraped[id] = promo
 				fmt.Printf("Promotion scraped: %q\n", promo.PromotionID)
@@ -68,6 +69,7 @@ type PromotionResponse struct {
 }
 
 func getOnePromotionHelper(
+	placeID string,
 	promotionID string,
 	useProxy bool,
 	XCGAPIKey string,
@@ -81,7 +83,7 @@ func getOnePromotionHelper(
 	}
 	queryParams := requestUrl.Query()
 	queryParams.Set("clientCode", "CLP")
-	queryParams.Set("placeId", ColruytPlaceID)
+	queryParams.Set("placeId", placeID)
 	queryParams.Set("promotionIds", promotionID)
 	requestUrl.RawQuery = queryParams.Encode()
 
@@ -134,6 +136,7 @@ func getOnePromotionHelper(
 var tryCount = 0
 
 func GetOnePromotion(
+	placeID string,
 	promorionID string,
 	useProxy bool,
 	XCGAPIKey string,
@@ -147,11 +150,11 @@ func GetOnePromotion(
 		tryCount = 0
 		return promotion, fmt.Errorf("[%q] Tried 5 times to get promotion", promorionID)
 	}
-	promotion, err = getOnePromotionHelper(promorionID, useProxy, XCGAPIKey)
+	promotion, err = getOnePromotionHelper(placeID, promorionID, useProxy, XCGAPIKey)
 	if err != nil {
 		fmt.Println(err.Error())
 		LoadCookies()
-		return GetOnePromotion(promorionID, useProxy, XCGAPIKey)
+		return GetOnePromotion(placeID, promorionID, useProxy, XCGAPIKey)
 	} else {
 		tryCount = 0
 		return promotion, nil
