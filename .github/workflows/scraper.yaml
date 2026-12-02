@@ -8,26 +8,28 @@ jobs:
   Scraper:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_WRITER_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_WRITER_SECRET_ACCESS_KEY }}
+      HEADLESS: ${{ vars.HEADLESS }}
+      IGNORE_COOKIES: ${{ vars.IGNORE_COOKIES }}
+      CONCURRENCY_LIMIT: ${{ vars.CONCURRENCY_LIMIT }}
+      X_CG_APIKEY: ${{ vars.X_CG_APIKEY }}
+      COLRUYT_API_ENDPOINT_PRODUCTS: ${{ vars.COLRUYT_API_ENDPOINT_PRODUCTS }}
+      COLRUYT_API_ENDPOINT_PROMOTIONS: ${{ vars.COLRUYT_API_ENDPOINT_PROMOTIONS }}
+      COLRUYT_PLACE_ID: ${{ vars.COLRUYT_PLACE_ID }}
+      USE_PROXY: ${{ vars.USE_PROXY }}
+      USE_PRIVATE_PROXY: ${{ vars.USE_PRIVATE_PROXY }}
+      PRIVATE_PROXY_HOST: ${{ secrets.PRIVATE_PROXY_HOST }}
+      PRIVATE_PROXY_USERNAME: ${{ secrets.PRIVATE_PROXY_USERNAME }}
+      PRIVATE_PROXY_PASSWORD: ${{ secrets.PRIVATE_PROXY_PASSWORD }}
 
     steps:
       - uses: actions/checkout@v3
-      - run: 'echo "${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}" > key.json'
-      - run: 'echo "GOOGLE_APPLICATION_CREDENTIALS=\"key.json\"" >> .env'
       - run: go build -o scraper-exec ./scraper
       - run: ./scraper-exec
-        env:
-          HEADLESS: ${{ vars.HEADLESS }}
-          IGNORE_COOKIES: ${{ vars.IGNORE_COOKIES }}
-          CONCURRENCY_LIMIT: ${{ vars.CONCURRENCY_LIMIT }}
-          X_CG_APIKEY: ${{ vars.X_CG_APIKEY }}
-          COLRUYT_API_ENDPOINT_PRODUCTS: ${{ vars.COLRUYT_API_ENDPOINT_PRODUCTS }}
-          COLRUYT_API_ENDPOINT_PROMOTIONS: ${{ vars.COLRUYT_API_ENDPOINT_PROMOTIONS }}
-          COLRUYT_PLACE_ID: ${{ vars.COLRUYT_PLACE_ID }}
-          USE_PROXY: ${{ vars.USE_PROXY }}
-          USE_PRIVATE_PROXY: ${{ vars.USE_PRIVATE_PROXY }}
-          PRIVATE_PROXY_HOST: ${{ secrets.PRIVATE_PROXY_HOST }}
-          PRIVATE_PROXY_USERNAME: ${{ secrets.PRIVATE_PROXY_USERNAME }}
-          PRIVATE_PROXY_PASSWORD: ${{ secrets.PRIVATE_PROXY_PASSWORD }}
       - name: Upload screenshot if scraper failed
         if: failure()
         uses: actions/upload-artifact@v4

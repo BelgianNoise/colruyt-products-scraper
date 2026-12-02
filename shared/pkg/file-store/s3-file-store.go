@@ -17,6 +17,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/aws/smithy-go/middleware"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 var ErrNotFound = errors.New("file not found")
@@ -82,9 +84,45 @@ func NewS3FileStore() (*S3FileStore, error) {
 		UsePathStyle:               true,
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+		APIOptions:                 []func(*middleware.Stack) error{unsignedAcceptEncoding},
 	})
 
 	return &S3FileStore{client: client, bucket: bucket}, nil
+}
+
+// unsignedAcceptEncoding keeps the Accept-Encoding header out of the request
+// signature. The SDK sends "Accept-Encoding: identity" and signs it, but
+// Cloudflare rewrites that header before it reaches the origin, so the server
+// computes a different signature and answers SignatureDoesNotMatch. The header
+// is removed just before signing and put back right after.
+func unsignedAcceptEncoding(stack *middleware.Stack) error {
+	const header = "Accept-Encoding"
+	const valueKey = "unsignedAcceptEncodingValue"
+
+	remove := middleware.FinalizeMiddlewareFunc("RemoveAcceptEncodingBeforeSigning",
+		func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
+			if req, ok := in.Request.(*smithyhttp.Request); ok {
+				if v := req.Header.Get(header); v != "" {
+					ctx = middleware.WithStackValue(ctx, valueKey, v)
+					req.Header.Del(header)
+				}
+			}
+			return next.HandleFinalize(ctx, in)
+		})
+	restore := middleware.FinalizeMiddlewareFunc("RestoreAcceptEncodingAfterSigning",
+		func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
+			if req, ok := in.Request.(*smithyhttp.Request); ok {
+				if v, _ := middleware.GetStackValue(ctx, valueKey).(string); v != "" {
+					req.Header.Set(header, v)
+				}
+			}
+			return next.HandleFinalize(ctx, in)
+		})
+
+	if err := stack.Finalize.Insert(remove, "Signing", middleware.Before); err != nil {
+		return err
+	}
+	return stack.Finalize.Insert(restore, "Signing", middleware.After)
 }
 
 func (f *S3FileStore) Put(key string, data []byte, contentType string) error {

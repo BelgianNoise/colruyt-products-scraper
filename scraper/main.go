@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	scraper "scraper/pkg"
 	filestore "shared/pkg/file-store"
 
@@ -8,8 +10,7 @@ import (
 )
 
 func main() {
-	err := godotenv.Load(".env")
-	if err != nil {
+	if err := godotenv.Load(".env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		panic(err)
 	}
 	if err := filestore.InitFileStore(); err != nil {

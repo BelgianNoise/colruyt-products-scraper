@@ -2,15 +2,16 @@ package main
 
 import (
 	internal "comparer/internal"
+	"errors"
 	"fmt"
+	"io/fs"
 	filestore "shared/pkg/file-store"
 
 	"github.com/joho/godotenv"
 )
 
 func main() {
-	err := godotenv.Load(".env")
-	if err != nil {
+	if err := godotenv.Load(".env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		panic(err)
 	}
 	if err := filestore.InitFileStore(); err != nil {
