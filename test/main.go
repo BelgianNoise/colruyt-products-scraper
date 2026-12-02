@@ -14,11 +14,12 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	placeID := shared.ParsePlaceIDFlag()
 	scraper.InitVariables()
 	scraper.LoadCookies()
 	shared.InitProxyVars()
 
-	products, err := scraper.GetAllProductsWithParams(30.0, 2, 250, false)
+	products, err := scraper.GetAllProductsWithParams(placeID, 30.0, 2, 250, false)
 	if err != nil {
 		panic(err)
 	}
@@ -28,7 +29,7 @@ func main() {
 			println(product.Promotion[0].TechPromoID)
 		}
 	}
-	promotions, err := scraper.GetAllPromotions(products)
+	promotions, err := scraper.GetAllPromotions(placeID, products)
 	if err != nil {
 		panic(err)
 	}

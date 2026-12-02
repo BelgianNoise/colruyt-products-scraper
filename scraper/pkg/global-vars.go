@@ -6,8 +6,6 @@ import (
 	"strconv"
 )
 
-var ColruytPlaceID = ""
-
 var ColruytAPIEndpoint = "https://apip.colruyt.be/gateway/ictmgmt.emarkecom.cgproductretrsvc.v2/v2/v2/nl/products"
 var ColruytPromotionAPIEndpoint = "https://apip.colruyt.be/gateway/ictmgmt.emarkecom.promotionretrsvc.v1/v1/v1/nl/promotion"
 
@@ -30,11 +28,6 @@ func InitVariables() {
 	} else {
 		fmt.Printf("Using Colruyt Promotion API endpoint from environment variable: %s\n", ColruytPromotionAPIEndpointEnvVar)
 		ColruytPromotionAPIEndpoint = ColruytPromotionAPIEndpointEnvVar
-	}
-
-	ColruytPlaceID = os.Getenv("COLRUYT_PLACE_ID")
-	if ColruytPlaceID == "" {
-		panic("Missing environment variable COLRUYT_PLACE_ID")
 	}
 
 	HeadlessEnvVar := os.Getenv("HEADLESS")

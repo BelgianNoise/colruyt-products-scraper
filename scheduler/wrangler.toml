@@ -8,5 +8,12 @@ preview_urls = false
 # RUN DAILY AT 08:00 UTC
 crons = ["0 8 * * *"]
 
+[vars]
+# Colruyt store IDs, comma-separated; the scheduler starts one run per ID every day.
+# Full pipeline (scrape, compare, insert, pp):
+PIPELINE_PLACE_IDS = "605"
+# Scrape and compare only, no database (inserter, pp):
+SCRAPE_COMPARE_PLACE_IDS = ""
+
 [observability]
 enabled = true

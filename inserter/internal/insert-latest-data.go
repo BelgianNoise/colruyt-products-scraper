@@ -10,20 +10,20 @@ import (
 	_ "github.com/lib/pq"
 )
 
-func InsertLatestData() error {
+func InsertLatestData(placeID string) error {
 	db, dbError := shared.CreateDBInstance()
 	if dbError != nil {
 		return dbError
 	}
 	defer db.Close()
 
-	err := InsertProductsAndPrices(db)
+	err := InsertProductsAndPrices(db, placeID)
 	if err != nil {
 		return err
 	}
 
 	fmt.Println("Upserting promotions ...")
-	err = UpsertPromotionData(db)
+	err = UpsertPromotionData(db, placeID)
 	if err != nil {
 		return err
 	}
@@ -31,13 +31,13 @@ func InsertLatestData() error {
 	return nil
 }
 
-func InsertProductsAndPrices(db *sql.DB) error {
-	key, err := util.GetLatestProductsKey()
+func InsertProductsAndPrices(db *sql.DB, placeID string) error {
+	key, err := util.GetLatestProductsKey(placeID)
 	if err != nil {
 		return err
 	}
 	fmt.Println("==========      Inserting data from", key)
-	products, err := util.GetProductsFromFileStore(key)
+	products, err := util.GetProductsFromFileStore(placeID, key)
 	if err != nil {
 		return err
 	}
@@ -86,8 +86,8 @@ func InsertProductsAndPrices(db *sql.DB) error {
 }
 
 // Why we upsert ? : https://github.com/BelgianNoise/colruyt-products-scraper/issues/15
-func UpsertPromotionData(db *sql.DB) error {
-	promotions, err := util.GetPromotionsFromFileStore(time.Now().Add(-48 * time.Hour))
+func UpsertPromotionData(db *sql.DB, placeID string) error {
+	promotions, err := util.GetPromotionsFromFileStore(placeID, time.Now().Add(-48*time.Hour))
 	if err != nil {
 		return err
 	}

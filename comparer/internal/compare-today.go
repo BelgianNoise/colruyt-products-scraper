@@ -9,11 +9,11 @@ import (
 	"time"
 )
 
-func CompareTodayToPrevious() (
+func CompareTodayToPrevious(placeID string) (
 	jsonFileLocation string,
 	e error,
 ) {
-	objects, err := util.ListProductKeysNewestFirst()
+	objects, err := util.ListProductKeysNewestFirst(placeID)
 	if err != nil {
 		return "", err
 	}
@@ -47,7 +47,7 @@ func CompareTodayToPrevious() (
 		return "", fmt.Errorf("no previous file %q or last file %q", previousFile, latestKey)
 	}
 
-	jsonFileLocation, changes, errCompare := Compare(latestKey, previousFile, false)
+	jsonFileLocation, changes, errCompare := Compare(placeID, latestKey, previousFile, false)
 	if errCompare != nil {
 		return "", fmt.Errorf("error comparing %q to %q: %v", latestKey, previousFile, errCompare)
 	}
@@ -71,7 +71,7 @@ func CompareTodayToPrevious() (
 	})
 
 	println("Saving decreases...")
-	err = filestore.GetS3FileStore().PutJSON("drastische-dalers/dd.json", map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON(util.DrastischeDalersKey(placeID, "dd.json"), map[string]interface{}{
 		"date": time.Now(),
 		"data": decreases,
 	})
@@ -82,7 +82,7 @@ func CompareTodayToPrevious() (
 	if len(decreases) < decMiniLength {
 		decMiniLength = len(decreases)
 	}
-	err = filestore.GetS3FileStore().PutJSON("drastische-dalers/dd-mini.json", map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON(util.DrastischeDalersKey(placeID, "dd-mini.json"), map[string]interface{}{
 		"date": time.Now(),
 		"data": decreases[:decMiniLength],
 	})
@@ -92,7 +92,7 @@ func CompareTodayToPrevious() (
 	println("Done saving decreases!")
 
 	println("Saving increases...")
-	err = filestore.GetS3FileStore().PutJSON("sterkste-stijgers/ss.json", map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON(util.SterksteStijgersKey(placeID, "ss.json"), map[string]interface{}{
 		"date": time.Now(),
 		"data": increases,
 	})
@@ -103,7 +103,7 @@ func CompareTodayToPrevious() (
 	if len(increases) < increasesMiniLength {
 		increasesMiniLength = len(increases)
 	}
-	err = filestore.GetS3FileStore().PutJSON("sterkste-stijgers/ss-mini.json", map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON(util.SterksteStijgersKey(placeID, "ss-mini.json"), map[string]interface{}{
 		"date": time.Now(),
 		"data": increases[:increasesMiniLength],
 	})

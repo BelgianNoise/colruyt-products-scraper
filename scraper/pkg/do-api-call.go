@@ -23,6 +23,7 @@ var totalBandwidth int64 = 0
 var totalBandwidthMutex = &sync.Mutex{}
 
 func DoAPICall(
+	placeID string,
 	page int,
 	size int,
 	useProxy bool,
@@ -45,7 +46,7 @@ func DoAPICall(
 	queryParams.Set("clientCode", "CLP")
 	queryParams.Set("page", fmt.Sprint(page))
 	queryParams.Set("size", fmt.Sprint(size))
-	queryParams.Set("placeId", ColruytPlaceID)
+	queryParams.Set("placeId", placeID)
 	queryParams.Set("sort", "basicprice asc")
 	requestUrl.RawQuery = queryParams.Encode()
 
@@ -93,13 +94,13 @@ func DoAPICall(
 	}
 	if responseErr != nil {
 		fmt.Println(responseErr.Error())
-		return retry(page, size, useProxy, XCGAPIKey)
+		return retry(placeID, page, size, useProxy, XCGAPIKey)
 	}
 	defer response.Body.Close()
 
 	body, bodyErr := io.ReadAll(response.Body)
 	if bodyErr != nil {
-		return retry(page, size, useProxy, XCGAPIKey)
+		return retry(placeID, page, size, useProxy, XCGAPIKey)
 	}
 	var networkBandwidth = float64(len(body))
 	totalBandwidthMutex.Lock()
@@ -112,7 +113,7 @@ func DoAPICall(
 		if response.StatusCode == 456 && len(waitIsReloadingCookies) == 0 {
 			reloadCookies()
 		}
-		return retry(page, size, useProxy, XCGAPIKey)
+		return retry(placeID, page, size, useProxy, XCGAPIKey)
 	}
 
 	// save all cookies from the response to the global cookies variable
@@ -127,7 +128,7 @@ func DoAPICall(
 	var apiResponse APIResponse
 	unmarshalErr := json.Unmarshal(body, &apiResponse)
 	if unmarshalErr != nil {
-		return retry(page, size, useProxy, XCGAPIKey)
+		return retry(placeID, page, size, useProxy, XCGAPIKey)
 	}
 
 	var elapsed = time.Since(startTimeOfCall)
@@ -139,6 +140,7 @@ func DoAPICall(
 var mayQuit = false
 
 func retry(
+	placeID string,
 	page int,
 	size int,
 	useProxy bool,
@@ -150,7 +152,7 @@ func retry(
 	if mayQuit {
 		return APIResponse{Products: []shared.Product{}}, nil
 	}
-	return DoAPICall(page, size, useProxy, XCGAPIKey)
+	return DoAPICall(placeID, page, size, useProxy, XCGAPIKey)
 }
 
 func reloadCookies() {
@@ -159,7 +161,7 @@ func reloadCookies() {
 	<-waitIsReloadingCookies
 }
 
-func GetAllProducts() (
+func GetAllProducts(placeID string) (
 	products []shared.Product,
 	err error,
 ) {
@@ -167,7 +169,7 @@ func GetAllProducts() (
 	if os.Getenv("USE_PROXY") == "true" {
 		useProxies = true
 	}
-	return GetAllProductsWithParams(100.0, GlobalConcurrencyLimit, 250, useProxies)
+	return GetAllProductsWithParams(placeID, 100.0, GlobalConcurrencyLimit, 250, useProxies)
 }
 
 // Retrieve a valid X-CG-APIKey.
@@ -214,6 +216,7 @@ func GetXCGAPIKey() (XCGAPIKey string, err error) {
 }
 
 func GetAllProductsWithParams(
+	placeID string,
 	percentageRequiredOutOf100 float64,
 	concurrencyLimit int,
 	pageSize int,
@@ -234,7 +237,7 @@ func GetAllProductsWithParams(
 
 	shared.InitProxyVars()
 
-	initResp, err := DoAPICall(1, 1, useProxy, APIKey)
+	initResp, err := DoAPICall(placeID, 1, 1, useProxy, APIKey)
 	if err != nil {
 		return []shared.Product{}, err
 	}
@@ -282,7 +285,7 @@ waitTillWeGotEnoughProducts:
 			go func(page int) {
 				defer wg.Done()
 				defer func() { <-concurrencyLimiter }()
-				responseObject, err := DoAPICall(page, pageSize, useProxy, APIKey)
+				responseObject, err := DoAPICall(placeID, page, pageSize, useProxy, APIKey)
 				if err != nil {
 					fmt.Println(err)
 				}

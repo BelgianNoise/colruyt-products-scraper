@@ -2,7 +2,7 @@
 
 An application written in Go that scrapes Colruyt's API to retrieve all product listings. 
 
-Data is scraped every day by a Github Actions workflow, triggered by a Cloudflare Worker cron (see [Scheduling](#scheduling)), and uploaded to a public Google Cloud Storage bucket, named `colruyt-products` and hosted in `us-east1`, for everyone to use (and for easier acccess for me later).
+Data is scraped every day by Github Actions workflows, triggered by a Cloudflare Worker cron (see [Scheduling](#scheduling)), and stored as JSON files in an S3-compatible bucket. Part of it is public for everyone to use, see [Public data](#public-data).
 
 I wanted to create this because I find it very interesting to know which products have risen by how much in price, and to know when to possibly look for a cheaper alternative.
 
@@ -10,9 +10,54 @@ All data is also stored in a PostgreSQL database. This one is however not public
 
 A frontend to display all the data can be found at: https://colruyt-prijzen.nasaj.be/ - source: https://github.com/BelgianNoise/colruyt-price-history
 
+# Public data
+
+All files live in the bucket `colruyt-data` at **https://s3.nasaj.be/colruyt-data/**. Every folder has one subfolder per Colruyt store, named after the store's place ID (for example `605`).
+
+```
+colruyt-data/
+├── products/<place-id>/             public: list + download
+│   └── 2026-12-02-08-00-00.json     one full product dump per scrape, named after the scrape time (UTC)
+├── drastische-dalers/<place-id>/    public: download
+│   ├── dd.json                      biggest price drops since the previous day
+│   └── dd-mini.json                 top 10 of dd.json
+├── sterkste-stijgers/<place-id>/    public: download
+│   ├── ss.json                      biggest price increases since the previous day
+│   └── ss-mini.json                 top 10 of ss.json
+├── prettige-prijzen/<place-id>/     public: download
+│   ├── pp.json                      products at least 5% below their 30-day average price
+│   ├── pp-mini.json                 top 10 of pp.json
+│   ├── pp-changes.json              deals that are new (or got >5% better) since the previous run
+│   └── pp-changes-mini.json         top 10 of pp-changes.json
+├── promotions/<place-id>/           not public (one file per promotion)
+└── price-changes/<place-id>/        not public (cached comparisons)
+```
+
+Download a file directly, no credentials needed:
+
+```bash
+curl https://s3.nasaj.be/colruyt-data/drastische-dalers/605/dd-mini.json
+```
+
+List the product dumps of a store (an S3 `ListObjectsV2` XML response, max 1000 keys per page; use `continuation-token` for the next page), or use any S3 client without credentials:
+
+```bash
+curl "https://s3.nasaj.be/colruyt-data?list-type=2&prefix=products/605/"
+aws s3 ls s3://colruyt-data/products/605/ --endpoint-url https://s3.nasaj.be --no-sign-request
+```
+
+Only listing inside `products/` is allowed; the other public folders can be downloaded but not listed (their file names are fixed, see above).
+
 # Scheduling
 
-Github's own `schedule:` trigger is unreliable (runs get delayed for hours or dropped), so the `Daily Run` workflow only has `workflow_dispatch:`. Runs are triggered by the Cloudflare Worker in `scheduler/`, which calls the workflow dispatch API every day at 08:00 UTC.
+Github's own `schedule:` trigger is unreliable (runs get delayed for hours or dropped), so the workflows only have `workflow_dispatch:`. Runs are triggered by the Cloudflare Worker in `scheduler/`, which calls the workflow dispatch API every day at 08:00 UTC, once per store (see `scheduler/wrangler.toml`):
+
+| Store list | Workflow | Steps |
+|---|---|---|
+| `PIPELINE_PLACE_IDS` | `Pipeline` (`pipeline.yaml`) | scraper → comparer, inserter (database) → pp |
+| `SCRAPE_COMPARE_PLACE_IDS` | `Scrape and Compare` (`scrape-compare.yaml`) | scraper → comparer (no database) |
+
+Every workflow takes a required `place_id` input, so any of them can also be started by hand from the Actions tab. The comparer needs a dump from the previous day, so it fails on a store's first day.
 
 The Worker needs a [fine-grained personal access token](https://github.com/settings/personal-access-tokens) scoped to only this repository, with the **Actions: Read and write** permission.
 

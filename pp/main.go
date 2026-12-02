@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	shared "shared/pkg"
 	filestore "shared/pkg/file-store"
+	util "shared/pkg/file-store/util"
 	"sort"
 	"time"
 
@@ -17,6 +18,7 @@ func main() {
 	if err := godotenv.Load(".env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		panic(err)
 	}
+	placeID := shared.ParsePlaceIDFlag()
 
 	if err := filestore.InitFileStore(); err != nil {
 		panic(err)
@@ -32,12 +34,12 @@ func main() {
 	fmt.Printf("Got %d results\n", len(results))
 
 	// Move existing pp.json to pp-old.json
-	if err := store.Copy("prettige-prijzen/pp.json", "prettige-prijzen/pp-old.json"); err != nil {
+	if err := store.Copy(util.PrettigePrijzenKey(placeID, "pp.json"), util.PrettigePrijzenKey(placeID, "pp-old.json")); err != nil {
 		panic(err)
 	}
 	fmt.Println("Moved pp.json to pp-old.json")
 	// Delete pp.json
-	if err := store.Delete("prettige-prijzen/pp.json"); err != nil {
+	if err := store.Delete(util.PrettigePrijzenKey(placeID, "pp.json")); err != nil {
 		panic(err)
 	}
 	fmt.Println("Deleted pp.json")
@@ -47,7 +49,7 @@ func main() {
 		Date: time.Now(),
 		Data: results,
 	}
-	if err := store.PutJSON("prettige-prijzen/pp.json", doc); err != nil {
+	if err := store.PutJSON(util.PrettigePrijzenKey(placeID, "pp.json"), doc); err != nil {
 		println("Issue writing to storage: " + err.Error())
 		panic(err)
 	}
@@ -61,7 +63,7 @@ func main() {
 		Date: time.Now(),
 		Data: results[:ppMiniLength],
 	}
-	if err := store.PutJSON("prettige-prijzen/pp-mini.json", miniDoc); err != nil {
+	if err := store.PutJSON(util.PrettigePrijzenKey(placeID, "pp-mini.json"), miniDoc); err != nil {
 		println("Issue writing to storage: " + err.Error())
 		panic(err)
 	}
@@ -69,7 +71,7 @@ func main() {
 	fmt.Println("Starting compare...")
 
 	// Get pp-old.json to compare later
-	oldDoc, err := filestore.GetJSON[docObject]("prettige-prijzen/pp-old.json")
+	oldDoc, err := filestore.GetJSON[docObject](util.PrettigePrijzenKey(placeID, "pp-old.json"))
 	if err != nil {
 		panic(err)
 	}
@@ -95,7 +97,7 @@ func main() {
 		Date: time.Now(),
 		Data: newResults,
 	}
-	if err := store.PutJSON("prettige-prijzen/pp-changes.json", changesDoc); err != nil {
+	if err := store.PutJSON(util.PrettigePrijzenKey(placeID, "pp-changes.json"), changesDoc); err != nil {
 		println("Issue writing to storage: " + err.Error())
 		panic(err)
 	}
@@ -108,7 +110,7 @@ func main() {
 		Date: time.Now(),
 		Data: newResults[:changesMiniLength],
 	}
-	if err := store.PutJSON("prettige-prijzen/pp-changes-mini.json", changesMiniDoc); err != nil {
+	if err := store.PutJSON(util.PrettigePrijzenKey(placeID, "pp-changes-mini.json"), changesMiniDoc); err != nil {
 		println("Issue writing to storage: " + err.Error())
 		panic(err)
 	}

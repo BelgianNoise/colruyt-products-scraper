@@ -10,6 +10,7 @@ import (
 )
 
 func Compare(
+	placeID string,
 	laterFile string,
 	earlierFile string,
 	excludePromotions bool,
@@ -20,12 +21,12 @@ func Compare(
 ) {
 	fmt.Printf("Comparing %q to %q\n", laterFile, earlierFile)
 
-	key := fmt.Sprintf(
-		"price-changes/%v_%v/promotions-%v.json",
+	key := util.PriceChangesKey(placeID, fmt.Sprintf(
+		"%v_%v/promotions-%v.json",
 		strings.TrimSuffix(earlierFile, ".json"),
 		strings.TrimSuffix(laterFile, ".json"),
 		!excludePromotions,
-	)
+	))
 
 	diff, err = filestore.GetJSON[[]shared.PriceDifference](key)
 	if err == nil {
@@ -36,11 +37,11 @@ func Compare(
 		return "", diff, err
 	}
 
-	laterList, err := util.GetProductsFromFileStore(laterFile)
+	laterList, err := util.GetProductsFromFileStore(placeID, laterFile)
 	if err != nil {
 		return "", diff, err
 	}
-	earlierList, err := util.GetProductsFromFileStore(earlierFile)
+	earlierList, err := util.GetProductsFromFileStore(placeID, earlierFile)
 	if err != nil {
 		return "", diff, err
 	}

@@ -2,7 +2,17 @@ name: Prettige Prijzen
 
 on:
   workflow_dispatch:
+    inputs:
+      place_id:
+        description: Colruyt store (place) ID
+        required: true
+        type: string
   workflow_call:
+    inputs:
+      place_id:
+        description: Colruyt store (place) ID
+        required: true
+        type: string
 
 jobs:
 
@@ -18,4 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       - run: go build -o pp-exec ./pp
-      - run: ./pp-exec
+      - run: ./pp-exec -place-id "$PLACE_ID"
+        env:
+          PLACE_ID: ${{ inputs.place_id }}

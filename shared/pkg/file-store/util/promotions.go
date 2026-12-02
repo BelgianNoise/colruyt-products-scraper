@@ -7,21 +7,19 @@ import (
 	shared "shared/pkg"
 )
 
-const PromotionsFolder = "promotions/"
-
-func SavePromotionsToFileStore(promotions []shared.Promotion) error {
+func SavePromotionsToFileStore(placeID string, promotions []shared.Promotion) error {
 	store := filestore.GetS3FileStore()
 	for _, promo := range promotions {
-		if err := store.PutJSON(PromotionsFolder+promo.PromotionID+".json", promo); err != nil {
+		if err := store.PutJSON(StoreKey(PromotionsFolder, placeID, promo.PromotionID+".json"), promo); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func GetPromotionsFromFileStore(since time.Time) ([]shared.Promotion, error) {
+func GetPromotionsFromFileStore(placeID string, since time.Time) ([]shared.Promotion, error) {
 	store := filestore.GetS3FileStore()
-	files, err := store.List(PromotionsFolder)
+	files, err := store.List(StoreFolder(PromotionsFolder, placeID))
 	if err != nil {
 		return nil, err
 	}

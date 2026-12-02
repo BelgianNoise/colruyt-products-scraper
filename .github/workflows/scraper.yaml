@@ -2,7 +2,17 @@ name: Scraper
 
 on:
   workflow_dispatch:
+    inputs:
+      place_id:
+        description: Colruyt store (place) ID
+        required: true
+        type: string
   workflow_call:
+    inputs:
+      place_id:
+        description: Colruyt store (place) ID
+        required: true
+        type: string
 
 jobs:
   Scraper:
@@ -19,7 +29,6 @@ jobs:
       X_CG_APIKEY: ${{ vars.X_CG_APIKEY }}
       COLRUYT_API_ENDPOINT_PRODUCTS: ${{ vars.COLRUYT_API_ENDPOINT_PRODUCTS }}
       COLRUYT_API_ENDPOINT_PROMOTIONS: ${{ vars.COLRUYT_API_ENDPOINT_PROMOTIONS }}
-      COLRUYT_PLACE_ID: ${{ vars.COLRUYT_PLACE_ID }}
       USE_PROXY: ${{ vars.USE_PROXY }}
       USE_PRIVATE_PROXY: ${{ vars.USE_PRIVATE_PROXY }}
       PRIVATE_PROXY_HOST: ${{ secrets.PRIVATE_PROXY_HOST }}
@@ -29,12 +38,14 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       - run: go build -o scraper-exec ./scraper
-      - run: ./scraper-exec
+      - run: ./scraper-exec -place-id "$PLACE_ID"
+        env:
+          PLACE_ID: ${{ inputs.place_id }}
       - name: Upload screenshot if scraper failed
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-screenshots
+          name: browser-screenshots-${{ inputs.place_id }}
           path: |
             *.png
             language-select-button-not-found.png
