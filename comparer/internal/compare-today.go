@@ -1,11 +1,11 @@
 package internal
 
 import (
-	"encoding/json"
 	"fmt"
 	shared "shared/pkg"
+	filestore "shared/pkg/file-store"
+	util "shared/pkg/file-store/util"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -13,30 +13,27 @@ func CompareTodayToPrevious() (
 	jsonFileLocation string,
 	e error,
 ) {
-	latestKey, err := shared.GetLatestProductsKey(shared.GCSBucket)
+	objects, err := util.ListProductKeysNewestFirst()
 	if err != nil {
 		return "", err
 	}
-	today := time.Now().In(time.UTC).Format("2006-01-02")
-	if !strings.HasPrefix(latestKey, shared.GCSBucket+"/"+today) {
+	if len(objects) == 0 {
+		return "", fmt.Errorf("no product files found in storage")
+	}
+	latestKey := objects[0]
+	lastFileTime, err := shared.ParseProductsFileName(latestKey)
+	if err != nil {
+		return "", err
+	}
+	today := time.Now().UTC().Format(time.DateOnly)
+	if lastFileTime.Format(time.DateOnly) != today {
 		return "", fmt.Errorf("no file found for today, last file: %q, today: %q", latestKey, today)
 	}
 
-	lastFileTime, err := shared.GetTimeFromKey(latestKey)
-	if err != nil {
-		return "", err
-	}
-
-	objects, err := shared.ListBucketObjects(shared.GCSBucket, "colruyt-products/")
-	if err != nil {
-		return "", err
-	}
-	// Look from most recent to oldest
-	sort.Sort(sort.Reverse(sort.StringSlice(objects)))
-
+	// objects is ordered from most recent to oldest
 	var previousFile string
 	for _, file := range objects {
-		fileTime, err := shared.GetTimeFromKey(file)
+		fileTime, err := shared.ParseProductsFileName(file)
 		if err != nil {
 			continue
 		}
@@ -50,7 +47,7 @@ func CompareTodayToPrevious() (
 		return "", fmt.Errorf("no previous file %q or last file %q", previousFile, latestKey)
 	}
 
-	jsonFileLocation, changes, errCompare := shared.Compare(latestKey, previousFile, false)
+	jsonFileLocation, changes, errCompare := Compare(latestKey, previousFile, false)
 	if errCompare != nil {
 		return "", fmt.Errorf("error comparing %q to %q: %v", latestKey, previousFile, errCompare)
 	}
@@ -74,14 +71,10 @@ func CompareTodayToPrevious() (
 	})
 
 	println("Saving decreases...")
-	decreasesSerialized, err := json.Marshal(map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON("drastische-dalers/dd.json", map[string]interface{}{
 		"date": time.Now(),
 		"data": decreases,
 	})
-	if err != nil {
-		return "", err
-	}
-	err = shared.SaveJSONToGCS(shared.GCSBucket, "drastische-dalers/dd.json", decreasesSerialized)
 	if err != nil {
 		return "", err
 	}
@@ -89,28 +82,20 @@ func CompareTodayToPrevious() (
 	if len(decreases) < decMiniLength {
 		decMiniLength = len(decreases)
 	}
-	decreasesMiniSerialized, err := json.Marshal(map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON("drastische-dalers/dd-mini.json", map[string]interface{}{
 		"date": time.Now(),
 		"data": decreases[:decMiniLength],
 	})
 	if err != nil {
 		return "", err
 	}
-	err = shared.SaveJSONToGCS(shared.GCSBucket, "drastische-dalers/dd-mini.json", decreasesMiniSerialized)
-	if err != nil {
-		return "", err
-	}
 	println("Done saving decreases!")
 
 	println("Saving increases...")
-	increasesSerialized, err := json.Marshal(map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON("sterkste-stijgers/ss.json", map[string]interface{}{
 		"date": time.Now(),
 		"data": increases,
 	})
-	if err != nil {
-		return "", err
-	}
-	err = shared.SaveJSONToGCS(shared.GCSBucket, "sterkste-stijgers/ss.json", increasesSerialized)
 	if err != nil {
 		return "", err
 	}
@@ -118,14 +103,10 @@ func CompareTodayToPrevious() (
 	if len(increases) < increasesMiniLength {
 		increasesMiniLength = len(increases)
 	}
-	increasesMiniSerialized, err := json.Marshal(map[string]interface{}{
+	err = filestore.GetS3FileStore().PutJSON("sterkste-stijgers/ss-mini.json", map[string]interface{}{
 		"date": time.Now(),
 		"data": increases[:increasesMiniLength],
 	})
-	if err != nil {
-		return "", err
-	}
-	err = shared.SaveJSONToGCS(shared.GCSBucket, "sterkste-stijgers/ss-mini.json", increasesMiniSerialized)
 	if err != nil {
 		return "", err
 	}

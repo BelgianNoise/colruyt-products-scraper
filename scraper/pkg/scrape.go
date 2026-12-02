@@ -2,6 +2,8 @@ package scraper
 
 import (
 	"fmt"
+	shared "shared/pkg"
+	util "shared/pkg/file-store/util"
 )
 
 func Scrape() {
@@ -14,22 +16,20 @@ func Scrape() {
 
 	fmt.Println("==========     Scraping done!     ==========")
 	fmt.Printf("Amount of products retrieved: %d\n", len(products))
-	fmt.Println("==========     Saving to GCS ...     ==========")
-	dbErr := SaveProductsToGCS(products)
-	if dbErr != nil {
-		panic(dbErr)
+	fmt.Println("==========     Saving products to storage ...     ==========")
+	if err := util.SaveProductsToFileStore(products, shared.GenerateProductsFileNameForNow()); err != nil {
+		panic(err)
 	}
-	fmt.Println("==========     Saving to GCS done!     ==========")
+	fmt.Println("==========     Products saved to storage!     ==========")
 	fmt.Println("==========     Scraping promotion data...     ==========")
 	promos, err := GetAllPromotions(products)
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println("==========     Scraping promotion data done!    ==========")
-	fmt.Println("==========     Saving promotion data to GCS ...     ==========")
-	dbErr = SavePromotionsToGCS(promos)
-	if dbErr != nil {
-		panic(dbErr)
+	fmt.Println("==========     Saving promotion data to storage ...     ==========")
+	if err := util.SavePromotionsToFileStore(promos); err != nil {
+		panic(err)
 	}
-	fmt.Println("==========     Saving promotion data to GCS done!     ==========")
+	fmt.Println("==========     Promotion data saved to storage!     ==========")
 }
