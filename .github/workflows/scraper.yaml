@@ -1,4 +1,5 @@
 name: Scraper
+run-name: Scraper (${{ inputs.place_id }})
 
 on:
   workflow_dispatch:
@@ -16,6 +17,7 @@ on:
 
 jobs:
   Scraper:
+    name: Scraper (${{ inputs.place_id }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -36,14 +38,14 @@ jobs:
       PRIVATE_PROXY_PASSWORD: ${{ secrets.PRIVATE_PROXY_PASSWORD }}
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - run: go build -o scraper-exec ./scraper
       - run: ./scraper-exec -place-id "$PLACE_ID"
         env:
           PLACE_ID: ${{ inputs.place_id }}
       - name: Upload screenshot if scraper failed
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: browser-screenshots-${{ inputs.place_id }}
           path: |

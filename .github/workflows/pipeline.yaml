@@ -1,4 +1,5 @@
 name: Pipeline
+run-name: Pipeline (${{ inputs.place_id }})
 
 on:
   workflow_dispatch:
