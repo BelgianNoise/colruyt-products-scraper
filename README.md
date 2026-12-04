@@ -2,7 +2,7 @@
 
 An application written in Go that scrapes Colruyt's API to retrieve all product listings. 
 
-Data is scraped every day by Github Actions workflows, triggered by a Cloudflare Worker cron (see [Scheduling](#scheduling)), and stored as JSON files in an S3-compatible bucket. Part of it is public for everyone to use, see [Public data](#public-data).
+Data is scraped every day by a self-hosted orchestrator (see [Scheduling](#scheduling)) and stored as JSON files in an S3-compatible bucket. Part of it is public for everyone to use, see [Public data](#public-data).
 
 I wanted to create this because I find it very interesting to know which products have risen by how much in price, and to know when to possibly look for a cheaper alternative.
 
@@ -50,27 +50,22 @@ Only listing inside `products/` is allowed; the other public folders can be down
 
 # Scheduling
 
-Github's own `schedule:` trigger is unreliable (runs get delayed for hours or dropped), so the workflows only have `workflow_dispatch:`. Runs are triggered by the Cloudflare Worker in `scheduler/`, which calls the workflow dispatch API every day at 08:00 UTC, once per store (see `scheduler/wrangler.toml`):
+Everything runs in one Docker container, `cps serve` (see `deploy/`). It reads the stores and their schedules from PostgreSQL (`scraper.store` and `scraper.schedule`, see `sql/schemas_orchestrator.sql`), checks every minute which schedules are due, and runs each due one as an execution. Every execution and every job in it (run) is logged in `scraper.execution` and `scraper.run`.
 
-| Store list | Workflow | Steps |
-|---|---|---|
-| `PIPELINE_PLACE_IDS` | `Pipeline` (`pipeline.yaml`) | scraper → comparer, inserter (database) → pp |
-| `SCRAPE_COMPARE_PLACE_IDS` | `Scrape and Compare` (`scrape-compare.yaml`) | scraper → comparer (no database) |
+| Mode | Steps |
+|---|---|
+| `scrape_only` | scraper |
+| `scrape_and_insert` | scraper → inserter (database) |
+| `scrape_and_basic_compare` | scraper → comparer |
+| `scrape_and_advanced_compare` | scraper → comparer, inserter (database) → pp |
 
-Every workflow takes a required `place_id` input, so any of them can also be started by hand from the Actions tab. The comparer needs a dump from the previous day, so it fails on a store's first day.
+Missed runs are not caught up, at most `MAX_PARALLEL_EXECUTIONS` executions run at the same time, and an execution is stopped after `EXECUTION_TIMEOUT`. The comparer needs a dump from the previous day, so it fails on a store's first day.
 
-The Worker needs a [fine-grained personal access token](https://github.com/settings/personal-access-tokens) scoped to only this repository, with the **Actions: Read and write** permission.
-
-Deploy from `scheduler/`:
+Start an execution by hand:
 
 ```bash
-cd scheduler
-npx wrangler secret put GH_TOKEN
-npx wrangler deploy
+docker exec cps-orchestrator cps execute -place-id 605 -mode scrape_and_advanced_compare
 ```
-
-> [!IMPORTANT]  
-> The token expires. When it does, the dispatch fails (visible in the Worker's logs in the Cloudflare dashboard) and no runs are triggered: create a new token and run `npx wrangler secret put GH_TOKEN` again.
 
 # Anti-Bot protections and how to beat them
 
