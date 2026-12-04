@@ -4,12 +4,9 @@ services:
     container_name: cps-orchestrator
     restart: unless-stopped
     env_file:
-      - /share/Container/cps-orchestrator/cps.env   # see cps.env.example
+      - /<...>/cps.env   # see cps.env.example
     environment:
       - TZ=Europe/Brussels               # log timestamps; schedules use their own timezone
-    networks:
-      qnet-static-eth0-79e6cc:
-        ipv4_address: 192.168.1.46
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
       interval: 30s
