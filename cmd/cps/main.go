@@ -1,12 +1,12 @@
-// Command colruyt runs the Colruyt jobs for one store:
+// Command cps runs the Colruyt jobs for one store:
 //
-//	colruyt scrape  -place-id 605   scrape products and promotions to storage
-//	colruyt compare -place-id 605   compare today's dump with the previous day
-//	colruyt insert  -place-id 605   insert the latest dump into the database
-//	colruyt pp      -place-id 605   compute the prettige prijzen
-//	colruyt execute -execution-id 42
-//	colruyt execute -place-id 605 -mode scrape_and_advanced_compare
-//	colruyt serve                    run the orchestrator (scheduler + HTTP server)
+//	cps scrape  -place-id 605   scrape products and promotions to storage
+//	cps compare -place-id 605   compare today's dump with the previous day
+//	cps insert  -place-id 605   insert the latest dump into the database
+//	cps pp      -place-id 605   compute the prettige prijzen
+//	cps execute -execution-id 42
+//	cps execute -place-id 605 -mode scrape_and_advanced_compare
+//	cps serve                    run the orchestrator (scheduler + HTTP server)
 //
 // With ORCHESTRATOR_DB_CONNECTION_STRING set, every job run (and execution) is
 // recorded in the orchestrator database.
@@ -25,6 +25,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // embedded timezones: schedules work without tzdata in the image
 
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
@@ -36,7 +37,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
-var usage = `Usage: colruyt <command> [flags]
+var usage = `Usage: cps <command> [flags]
 
 Commands:
   scrape  -place-id <id>   scrape products and promotions to storage
@@ -85,7 +86,7 @@ func main() {
 
 func runJob(command string, args []string) {
 	loadEnv()
-	placeID := shared.ParsePlaceIDArgs("colruyt "+command, args)
+	placeID := shared.ParsePlaceIDArgs("cps "+command, args)
 	initFileStore()
 
 	ctx := context.Background()
@@ -100,7 +101,7 @@ func runJob(command string, args []string) {
 }
 
 func execute(args []string) {
-	flags := flag.NewFlagSet("colruyt execute", flag.ExitOnError)
+	flags := flag.NewFlagSet("cps execute", flag.ExitOnError)
 	executionID := flags.Int64("execution-id", 0, "run this recorded execution (needs "+env.OrchestratorDB+")")
 	placeID := flags.String("place-id", "", "Colruyt store (place) ID, with -mode")
 	mode := flags.String("mode", "", "execution mode, with -place-id: "+strings.Join(modeNames(), ", "))

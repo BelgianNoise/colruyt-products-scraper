@@ -30,7 +30,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - run: go build -o colruyt ./cmd/colruyt
-      - run: ./colruyt insert -place-id "$PLACE_ID"
+      - run: go build -o cps ./cmd/cps
+      - run: ./cps insert -place-id "$PLACE_ID"
         env:
           PLACE_ID: ${{ inputs.place_id }}
