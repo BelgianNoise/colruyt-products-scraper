@@ -4,24 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/env"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const (
-	EnvProductsDB     = "DB_CONNECTION_STRING" // user:password@host:port/db, without scheme
-	EnvOrchestratorDB = "ORCHESTRATOR_DB_CONNECTION_STRING"
-)
-
-var ErrNotConfigured = errors.New(EnvOrchestratorDB + " not set")
+var ErrNotConfigured = errors.New(env.OrchestratorDB + " not set")
 
 type ProductsDB struct {
 	pool *pgxpool.Pool
 }
 
 func OpenProductsDB(ctx context.Context) (*ProductsDB, error) {
-	connectionString := fmt.Sprintf("postgres://%s?sslmode=disable", os.Getenv(EnvProductsDB))
+	connectionString := fmt.Sprintf("postgres://%s?sslmode=disable", env.Get(env.ProductsDB))
 	cfg, err := pgxpool.ParseConfig(connectionString)
 	if err != nil {
 		return nil, fmt.Errorf("products database config: %w", err)
@@ -43,7 +38,7 @@ type OrchestratorDB struct {
 }
 
 func OpenOrchestratorDB(ctx context.Context) (*OrchestratorDB, error) {
-	conn := os.Getenv(EnvOrchestratorDB)
+	conn := env.Get(env.OrchestratorDB)
 	if conn == "" {
 		return nil, ErrNotConfigured
 	}
@@ -60,4 +55,8 @@ func OpenOrchestratorDB(ctx context.Context) (*OrchestratorDB, error) {
 
 func (o *OrchestratorDB) Close() {
 	o.pool.Close()
+}
+
+func (o *OrchestratorDB) Ping(ctx context.Context) error {
+	return o.pool.Ping(ctx)
 }

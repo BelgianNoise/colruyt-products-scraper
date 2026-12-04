@@ -48,3 +48,45 @@ func (o *OrchestratorDB) FinishExecution(ctx context.Context, id int64, status m
 	}
 	return nil
 }
+
+func (o *OrchestratorDB) FailIfRunning(ctx context.Context, executionID int64, reason string) error {
+	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			UPDATE scraper.run
+			SET finished_at = now(), status = 'failed', error = $2
+			WHERE execution_id = $1 AND status = 'running'`, executionID, reason); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			UPDATE scraper.execution
+			SET finished_at = now(), status = 'failed', error = $2
+			WHERE id = $1 AND status = 'running'`, executionID, reason)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("fail execution %d: %w", executionID, err)
+	}
+	return nil
+}
+
+func (o *OrchestratorDB) FailAllRunning(ctx context.Context, reason string) (int64, error) {
+	var n int64
+	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			UPDATE scraper.run
+			SET finished_at = now(), status = 'failed', error = $1
+			WHERE status = 'running'`, reason); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE scraper.execution
+			SET finished_at = now(), status = 'failed', error = $1
+			WHERE status = 'running'`, reason)
+		n = tag.RowsAffected()
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("fail running executions: %w", err)
+	}
+	return n, nil
+}

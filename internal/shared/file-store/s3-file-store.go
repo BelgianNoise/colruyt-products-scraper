@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/env"
 	"io"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -62,19 +62,19 @@ type FileInfo struct {
 }
 
 func NewS3FileStore() (*S3FileStore, error) {
-	endpoint := os.Getenv("S3_ENDPOINT")
-	bucket := os.Getenv("S3_BUCKET")
+	endpoint := env.Get(env.S3Endpoint)
+	bucket := env.Get(env.S3Bucket)
 	if endpoint == "" || bucket == "" {
 		return nil, errors.New("S3_ENDPOINT and S3_BUCKET must be set")
 	}
-	region := os.Getenv("S3_REGION")
+	region := env.Get(env.S3Region)
 	if region == "" {
 		region = "us-east-1"
 	}
 
 	var creds aws.CredentialsProvider = aws.AnonymousCredentials{}
-	if key := os.Getenv("S3_ACCESS_KEY_ID"); key != "" {
-		creds = credentials.NewStaticCredentialsProvider(key, os.Getenv("S3_SECRET_ACCESS_KEY"), "")
+	if key := env.Get(env.S3AccessKeyID); key != "" {
+		creds = credentials.NewStaticCredentialsProvider(key, env.Get(env.S3SecretAccessKey), "")
 	}
 
 	client := s3.New(s3.Options{

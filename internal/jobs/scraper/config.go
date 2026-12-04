@@ -2,7 +2,7 @@ package scraper
 
 import (
 	"fmt"
-	"os"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/env"
 	"strconv"
 	"strings"
 )
@@ -34,24 +34,24 @@ func ConfigFromEnv() Config {
 		Headless:           true,
 		IgnoreCookies:      false,
 		ConcurrencyLimit:   DefaultConcurrencyLimit,
-		UseProxy:           os.Getenv("USE_PROXY") == "true",
-		APIKey:             os.Getenv("X_CG_APIKEY"),
+		UseProxy:           env.IsTrue(env.UseProxy),
+		APIKey:             env.Get(env.ColruytAPIKey),
 	}
 
-	if v := os.Getenv("COLRUYT_API_ENDPOINT_PRODUCTS"); v == "" {
+	if v := env.Get(env.ColruytProductsEndpoint); v == "" {
 		fmt.Printf("Using default Colruyt API endpoint: %s\n", cfg.ProductsEndpoint)
 	} else {
 		fmt.Printf("Using Colruyt API endpoint from environment variable: %s\n", v)
 		cfg.ProductsEndpoint = v
 	}
-	if v := os.Getenv("COLRUYT_API_ENDPOINT_PROMOTIONS"); v == "" {
+	if v := env.Get(env.ColruytPromotionsEndpoint); v == "" {
 		fmt.Printf("Using default Colruyt Promotion API endpoint: %s\n", cfg.PromotionsEndpoint)
 	} else {
 		fmt.Printf("Using Colruyt Promotion API endpoint from environment variable: %s\n", v)
 		cfg.PromotionsEndpoint = v
 	}
 
-	if v := os.Getenv("HEADLESS"); v == "" || v == "true" {
+	if v := env.Get(env.Headless); v == "" || v == "true" {
 		fmt.Printf("Using default headless mode: %v\n", cfg.Headless)
 	} else {
 		if v == "false" {
@@ -60,7 +60,7 @@ func ConfigFromEnv() Config {
 		fmt.Printf("Using headless mode from environment variable: %v\n", cfg.Headless)
 	}
 
-	if v := os.Getenv("IGNORE_COOKIES"); v == "" || v == "false" {
+	if v := env.Get(env.IgnoreCookies); v == "" || v == "false" {
 		fmt.Printf("Using default ignore cookies: %v\n", cfg.IgnoreCookies)
 	} else {
 		if v == "true" {
@@ -69,7 +69,7 @@ func ConfigFromEnv() Config {
 		fmt.Printf("Using ignore cookies from environment variable: %v\n", cfg.IgnoreCookies)
 	}
 
-	if v := os.Getenv("CONCURRENCY_LIMIT"); v == "" {
+	if v := env.Get(env.ConcurrencyLimit); v == "" {
 		fmt.Printf("Using default concurrency limit: %v\n", cfg.ConcurrencyLimit)
 	} else {
 		limit, err := strconv.Atoi(v)
@@ -87,9 +87,9 @@ func ConfigFromEnv() Config {
 
 func proxyConfigFromEnv(useProxy bool) ProxyConfig {
 	cfg := ProxyConfig{
-		Host:     os.Getenv("PRIVATE_PROXY_HOST"),
-		Username: os.Getenv("PRIVATE_PROXY_USERNAME"),
-		Password: os.Getenv("PRIVATE_PROXY_PASSWORD"),
+		Host:     env.Get(env.PrivateProxyHost),
+		Username: env.Get(env.PrivateProxyUsername),
+		Password: env.Get(env.PrivateProxyPassword),
 	}
 	if !useProxy {
 		fmt.Println("Not using a proxy (set USE_PROXY=true to use the private proxy)")

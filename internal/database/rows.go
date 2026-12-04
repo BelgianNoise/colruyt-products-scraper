@@ -61,6 +61,17 @@ func columnList[T any]() string {
 	return strings.Join(cols, ", ")
 }
 
+// qualifiedColumnList is columnList with every column prefixed by a table
+// alias ("sc.id, sc.place_id, ..."), for queries with joins.
+func qualifiedColumnList[T any](alias string) string {
+	fields := fieldsFor[T]()
+	cols := make([]string, len(fields))
+	for i, f := range fields {
+		cols[i] = alias + "." + f.column
+	}
+	return strings.Join(cols, ", ")
+}
+
 // setClause returns "col_a = $n, col_b = $n+1, ..." for the tagged fields of v
 // (an UPDATE's SET list), with the matching arguments. firstParam is the
 // number of the first placeholder.

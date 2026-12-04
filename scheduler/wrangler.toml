@@ -14,7 +14,8 @@ crons = ["0 8 * * *"]
 PIPELINE_PLACE_IDS = "605"
 # Scrape and compare only, no database (inserter, pp):
 # 3294 = Genk
-SCRAPE_COMPARE_PLACE_IDS = "3294"
+# 980 = Oostende
+SCRAPE_COMPARE_PLACE_IDS = "3294,980"
 
 [observability]
 enabled = true

@@ -6,6 +6,7 @@
 //	colruyt pp      -place-id 605   compute the prettige prijzen
 //	colruyt execute -execution-id 42
 //	colruyt execute -place-id 605 -mode scrape_and_advanced_compare
+//	colruyt serve                    run the orchestrator (scheduler + HTTP server)
 //
 // With ORCHESTRATOR_DB_CONNECTION_STRING set, every job run (and execution) is
 // recorded in the orchestrator database.
@@ -16,13 +17,18 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/env"
 	"io/fs"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/orchestrator"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/pipeline"
 	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
 	filestore "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store"
@@ -42,6 +48,9 @@ Commands:
   execute -place-id <id> -mode <mode>
           run all jobs of a mode, recorded as a manual execution
           modes: ` + strings.Join(modeNames(), ", ") + `
+  serve   run the orchestrator: triggers the schedules and serves HTTP
+          env: LISTEN_ADDR (:8080), MAX_PARALLEL_EXECUTIONS (2),
+          EXECUTION_TIMEOUT (1h); needs ` + env.OrchestratorDB + `
 `
 
 // Subcommands that run a single job.
@@ -64,6 +73,8 @@ func main() {
 		runJob(command, args)
 	case command == "execute":
 		execute(args)
+	case command == "serve":
+		serve()
 	case command == "-h", command == "-help", command == "--help", command == "help":
 		fmt.Print(usage)
 	default:
@@ -90,7 +101,7 @@ func runJob(command string, args []string) {
 
 func execute(args []string) {
 	flags := flag.NewFlagSet("colruyt execute", flag.ExitOnError)
-	executionID := flags.Int64("execution-id", 0, "run this recorded execution (needs "+database.EnvOrchestratorDB+")")
+	executionID := flags.Int64("execution-id", 0, "run this recorded execution (needs "+env.OrchestratorDB+")")
 	placeID := flags.String("place-id", "", "Colruyt store (place) ID, with -mode")
 	mode := flags.String("mode", "", "execution mode, with -place-id: "+strings.Join(modeNames(), ", "))
 	_ = flags.Parse(args)
@@ -120,7 +131,7 @@ func execute(args []string) {
 	switch {
 	case byID:
 		if db == nil {
-			fail(fmt.Errorf("-execution-id needs %s", database.EnvOrchestratorDB))
+			fail(fmt.Errorf("-execution-id needs %s", env.OrchestratorDB))
 		}
 		e, err := db.GetExecution(ctx, *executionID)
 		if err != nil {
@@ -157,6 +168,40 @@ func execute(args []string) {
 	fmt.Println("==========      Execution done      ==========")
 }
 
+func serve() {
+	loadEnv()
+	maxParallel, err := env.Int(env.MaxParallelExecutions, 2)
+	if err != nil {
+		fail(err)
+	}
+	timeout, err := env.Duration(env.ExecutionTimeout, time.Hour)
+	if err != nil {
+		fail(err)
+	}
+	cfg := orchestrator.Config{
+		ListenAddr:       env.String(env.ListenAddr, ":8080"),
+		MaxParallel:      maxParallel,
+		ExecutionTimeout: timeout,
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		fail(fmt.Errorf("find own binary: %w", err))
+	}
+	cfg.Binary = binary
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	db, err := database.OpenOrchestratorDB(ctx)
+	if err != nil {
+		fail(err) // the orchestrator can't work without its database
+	}
+	defer db.Close()
+
+	if err := orchestrator.Serve(ctx, db, cfg); err != nil {
+		fail(err)
+	}
+}
+
 func loadEnv() {
 	if err := godotenv.Load(".env"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fail(err)
@@ -172,7 +217,7 @@ func initFileStore() {
 func openOrchestratorDB(ctx context.Context) *database.OrchestratorDB {
 	db, err := database.OpenOrchestratorDB(ctx)
 	if errors.Is(err, database.ErrNotConfigured) {
-		fmt.Println("Run logging disabled (" + database.EnvOrchestratorDB + " not set)")
+		fmt.Println("Run logging disabled (" + env.OrchestratorDB + " not set)")
 		return nil
 	}
 	if err != nil {
