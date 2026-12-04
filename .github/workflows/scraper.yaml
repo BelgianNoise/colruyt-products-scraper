@@ -39,8 +39,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - run: go build -o scraper-exec ./scraper
-      - run: ./scraper-exec -place-id "$PLACE_ID"
+      - run: go build -o colruyt ./cmd/colruyt
+      - run: ./colruyt scrape -place-id "$PLACE_ID"
         env:
           PLACE_ID: ${{ inputs.place_id }}
       - name: Upload screenshot if scraper failed
