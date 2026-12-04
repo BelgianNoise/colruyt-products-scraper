@@ -1,15 +1,15 @@
 package pp
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"time"
 
-	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 	filestore "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store"
 	util "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store/util"
-
-	_ "github.com/lib/pq"
 )
 
 func Run(placeID string) {
@@ -65,13 +65,13 @@ func Run(placeID string) {
 		panic(err)
 	}
 	// Parse to map for easy comparison
-	oldMap := make(map[int]queryResult)
+	oldMap := make(map[int]models.PrettigePrijs)
 	for _, result := range oldDoc.Data {
 		oldMap[result.ProductID] = result
 	}
 
 	// Compare new results to old results
-	var newResults = []queryResult{}
+	var newResults = []models.PrettigePrijs{}
 	for _, result := range results {
 		oldResult, ok := oldMap[result.ProductID]
 		if !ok {
@@ -107,144 +107,32 @@ func Run(placeID string) {
 	fmt.Println("PP Done, leggo!")
 }
 
-type queryResult struct {
-	ProductID             int     `json:"productId"`
-	LongName              string  `json:"longName"`
-	SquareImage           string  `json:"squareImage"`
-	BasicPrice            float64 `json:"basicPrice"`
-	Benefit               string  `json:"benefit"`
-	QuantityPrice         float64 `json:"quantityPrice"`
-	QuantityPriceQuantity string  `json:"quantityPriceQuantity"`
-	BestPrice             float64 `json:"bestPrice"`
-	ThirtyDayAvg          float64 `json:"thirtyDayAvg"`
-	Diff                  int     `json:"diff"`
-}
-
 type docObject struct {
-	Date time.Time     `json:"date"`
-	Data []queryResult `json:"data"`
+	Date time.Time              `json:"date"`
+	Data []models.PrettigePrijs `json:"data"`
 }
 
-func doQuery() (results []queryResult, err error) {
-	db, dbError := shared.CreateDBInstance()
-	if dbError != nil {
-		return []queryResult{}, dbError
+func doQuery() (results []models.PrettigePrijs, err error) {
+	db, err := database.OpenProductsDB(context.Background())
+	if err != nil {
+		return nil, err
 	}
 	defer db.Close()
 
 	println("Executing query...")
-
-	rows, err := db.Query(`
-	SELECT computed_diff.*
-	FROM (
-		SELECT
-			computed.*,
-			((1 - (computed.best_price / computed.thirty_day_avg)) * 100)::int as diff
-		FROM (
-			SELECT DISTINCT
-				pr.id,
-				pr.long_name,
-				pr.square_image,
-				price.basic_price,
-				COALESCE(promo.benefit, ''),
-				price.quantity_price,
-				price.quantity_price_quantity,
-				(100 - (CASE
-						WHEN promo.benefit IS NULL OR promo.benefit = '' -- 0%
-						THEN 0::text
-						WHEN SPLIT_PART(promo.benefit, ',', 2) != ''
-						THEN SPLIT_PART(SPLIT_PART(promo.benefit, ',', 2), '_', 1)
-						ELSE SPLIT_PART(promo.benefit, '_', 1)
-					END)::numeric)
-					* 0.01
-					* (CASE WHEN price.quantity_price > 0
-							THEN price.quantity_price
-							ELSE price.basic_price
-						END)
-					as best_price,
-				AVG(prices_for_avg.basic_price) as thirty_day_avg
-			FROM
-				products.product as pr
-				INNER JOIN
-				products.price as prices_for_avg
-				ON pr.id = prices_for_avg.product_id
-				INNER JOIN
-				products.price as price
-				ON pr.id = price.product_id
-				LEFT JOIN
-				products.promotion as promo
-				ON promo.promotion_id = ANY(STRING_TO_ARRAY(price.promo_codes, ','))
-			WHERE
-				prices_for_avg.time > now() - interval '30 day'
-				AND
-				prices_for_avg.basic_price > 0
-				AND
-				pr.is_available = 'true'
-				AND
-				price.time > now() - interval '1 day'
-				AND
-				price.basic_price != 0
-			GROUP BY
-				pr.id,
-				pr.square_image,
-				pr.long_name,
-				price.basic_price,
-				promo.benefit,
-				price.quantity_price,
-				price.quantity_price_quantity
-			HAVING
-				AVG(prices_for_avg.basic_price) > 0
-				AND
-				(
-					price.quantity_price != 0 -- quantity price
-					OR
-					promo.benefit IS NOT NULL -- active promotion
-					OR
-					price.basic_price < AVG(prices_for_avg.basic_price) * 0.97 -- normal price drop
-				)
-		) as computed
-	) as computed_diff
-	WHERE diff > 5
-	ORDER BY diff DESC;
-	`)
+	rows, err := db.GetPrettigePrijzen(context.Background())
 	if err != nil {
-		return
+		return nil, err
 	}
-	defer rows.Close()
-
 	println("Query executed.")
-	resMap := make(map[int]queryResult)
-	for rows.Next() {
-		var tempResult queryResult
-		err = rows.Scan(
-			&tempResult.ProductID,
-			&tempResult.LongName,
-			&tempResult.SquareImage,
-			&tempResult.BasicPrice,
-			&tempResult.Benefit,
-			&tempResult.QuantityPrice,
-			&tempResult.QuantityPriceQuantity,
-			&tempResult.BestPrice,
-			&tempResult.ThirtyDayAvg,
-			&tempResult.Diff,
-		)
-		if err != nil {
-			println("lil issue over here: " + err.Error())
-			continue
+
+	// Products can have multiple promotions at the same time:
+	// keep the result with the highest diff.
+	resMap := make(map[int]models.PrettigePrijs)
+	for _, r := range rows {
+		if existing, ok := resMap[r.ProductID]; !ok || r.Diff > existing.Diff {
+			resMap[r.ProductID] = r
 		}
-		// Products can have multiple promotions at the same time
-		if existVal, ok := resMap[tempResult.ProductID]; !ok {
-			resMap[tempResult.ProductID] = tempResult
-		} else {
-			// Save the result with the highest diff
-			if tempResult.Diff > existVal.Diff {
-				resMap[tempResult.ProductID] = tempResult
-			}
-		}
-	}
-	err = rows.Err()
-	if err = rows.Err(); err != nil {
-		return []queryResult{}, err
 	}
 	for _, result := range resMap {
 		results = append(results, result)

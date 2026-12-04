@@ -3,27 +3,17 @@ package scraper
 import (
 	"encoding/json"
 	"fmt"
-	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sync"
 	"time"
 
-	"github.com/go-rod/rod/lib/proto"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 )
 
-var userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36 OPR/107.0.0.0"
-var concurrencyLimiter chan int
-var waitIsReloadingCookies = make(chan bool, 1)
-
-var totalBandwidth int64 = 0
-var totalBandwidthMutex = &sync.Mutex{}
-
-func DoAPICall(
-	placeID string,
+func (s *Scraper) DoAPICall(
 	page int,
 	size int,
 	useProxy bool,
@@ -33,12 +23,12 @@ func DoAPICall(
 	err error,
 ) {
 	// wait for the cookies reloading to be finished
-	waitIsReloadingCookies <- false
-	<-waitIsReloadingCookies
+	s.waitIsReloadingCookies <- false
+	<-s.waitIsReloadingCookies
 
 	var startTimeOfCall = time.Now()
 
-	requestUrl, urlErr := url.ParseRequestURI(ColruytAPIEndpoint)
+	requestUrl, urlErr := url.ParseRequestURI(s.cfg.ProductsEndpoint)
 	if urlErr != nil {
 		return APIResponse{}, urlErr
 	}
@@ -46,7 +36,7 @@ func DoAPICall(
 	queryParams.Set("clientCode", "CLP")
 	queryParams.Set("page", fmt.Sprint(page))
 	queryParams.Set("size", fmt.Sprint(size))
-	queryParams.Set("placeId", placeID)
+	queryParams.Set("placeId", s.placeID)
 	queryParams.Set("sort", "basicprice asc")
 	requestUrl.RawQuery = queryParams.Encode()
 
@@ -71,13 +61,7 @@ func DoAPICall(
 	// request.Header.Set("accept-encoding", "gzip, deflate, br, zstd")
 	// request.Header.Set("accept-language", "en")
 
-	// Add all cookies to the request
-	for _, cookie := range cookies {
-		request.AddCookie(&http.Cookie{
-			Name:  cookie.Name,
-			Value: cookie.Value,
-		})
-	}
+	s.addCookies(request)
 
 	if page == 1 && size == 1 {
 		fmt.Println("- Doing initial API call")
@@ -87,48 +71,45 @@ func DoAPICall(
 	var responseErr error
 
 	if useProxy {
-		response, responseErr = shared.UseProxy(request)
+		response, responseErr = s.proxy.do(request)
 	} else {
 		client := &http.Client{Timeout: 10 * time.Second}
 		response, responseErr = client.Do(request)
 	}
+	s.stats.requests.Add(1)
 	if responseErr != nil {
+		s.stats.failedRequests.Add(1)
 		fmt.Println(responseErr.Error())
-		return retry(placeID, page, size, useProxy, XCGAPIKey)
+		return s.retry(page, size, useProxy, XCGAPIKey)
 	}
 	defer response.Body.Close()
 
 	body, bodyErr := io.ReadAll(response.Body)
 	if bodyErr != nil {
-		return retry(placeID, page, size, useProxy, XCGAPIKey)
+		s.stats.failedRequests.Add(1)
+		return s.retry(page, size, useProxy, XCGAPIKey)
 	}
 	var networkBandwidth = float64(len(body))
-	totalBandwidthMutex.Lock()
-	totalBandwidth += int64(networkBandwidth)
-	totalBandwidthMutex.Unlock()
+	s.stats.bandwidth.Add(int64(len(body)))
 
 	if response.StatusCode != 200 {
+		s.stats.failedRequests.Add(1)
 		fmt.Printf("[%d] Status code: %d\n", page, response.StatusCode)
 		// reload cookies if no other process is already reloading them
-		if response.StatusCode == 456 && len(waitIsReloadingCookies) == 0 {
-			reloadCookies()
+		if response.StatusCode == 456 && len(s.waitIsReloadingCookies) == 0 {
+			s.reloadCookies()
 		}
-		return retry(placeID, page, size, useProxy, XCGAPIKey)
+		return s.retry(page, size, useProxy, XCGAPIKey)
 	}
 
-	// save all cookies from the response to the global cookies variable
-	for _, cookie := range response.Cookies() {
-		fmt.Printf("Set Cookie: %s=%s\n", cookie.Name, cookie.Value)
-		cookies = append(cookies, &proto.NetworkCookie{
-			Name:  cookie.Name,
-			Value: cookie.Value,
-		})
-	}
+	// save all cookies from the response
+	s.keepCookies(response)
 
 	var apiResponse APIResponse
 	unmarshalErr := json.Unmarshal(body, &apiResponse)
 	if unmarshalErr != nil {
-		return retry(placeID, page, size, useProxy, XCGAPIKey)
+		s.stats.failedRequests.Add(1)
+		return s.retry(page, size, useProxy, XCGAPIKey)
 	}
 
 	var elapsed = time.Since(startTimeOfCall)
@@ -137,10 +118,7 @@ func DoAPICall(
 	return apiResponse, nil
 }
 
-var mayQuit = false
-
-func retry(
-	placeID string,
+func (s *Scraper) retry(
 	page int,
 	size int,
 	useProxy bool,
@@ -149,35 +127,21 @@ func retry(
 	responseObject APIResponse,
 	err error,
 ) {
-	if mayQuit {
-		return APIResponse{Products: []shared.Product{}}, nil
+	if s.mayQuit.Load() {
+		return APIResponse{Products: []models.Product{}}, nil
 	}
-	return DoAPICall(placeID, page, size, useProxy, XCGAPIKey)
+	return s.DoAPICall(page, size, useProxy, XCGAPIKey)
 }
 
-func reloadCookies() {
-	waitIsReloadingCookies <- true
-	LoadCookies()
-	<-waitIsReloadingCookies
+func (s *Scraper) GetAllProducts() ([]models.Product, error) {
+	return s.GetAllProductsWithParams(100.0, s.cfg.ConcurrencyLimit, 250, s.cfg.UseProxy)
 }
 
-func GetAllProducts(placeID string) (
-	products []shared.Product,
-	err error,
-) {
-	useProxies := false
-	if os.Getenv("USE_PROXY") == "true" {
-		useProxies = true
-	}
-	return GetAllProductsWithParams(placeID, 100.0, GlobalConcurrencyLimit, 250, useProxies)
-}
-
-// Retrieve a valid X-CG-APIKey.
+// Retrieve a valid X-CG-APIKey (Config.APIKey when set).
 // Not providing this header will result in a 401.
-func GetXCGAPIKey() (XCGAPIKey string, err error) {
-	// if the token is in the env variables, return it
-	if e := os.Getenv("X_CG_APIKEY"); e != "" {
-		return e, nil
+func (s *Scraper) GetXCGAPIKey() (XCGAPIKey string, err error) {
+	if s.cfg.APIKey != "" {
+		return s.cfg.APIKey, nil
 	}
 
 	// fetch https://www.colruyt.be/content/clp/nl.model.json
@@ -201,51 +165,44 @@ func GetXCGAPIKey() (XCGAPIKey string, err error) {
 
 	// Look for a string: '"X-CG-APIKey: a8ylmv13-b285-4788-9e14-0f79b7ed2411"'
 	// and extract the key using regex
-	bodyString := string(body)
-	// Compile the regex pattern
 	re := regexp.MustCompile(`"X-CG-APIKey: ([a-zA-Z0-9-]+)"`)
-
-	// Find the match
-	match := re.FindStringSubmatch(bodyString)
+	match := re.FindStringSubmatch(string(body))
 	if len(match) < 2 {
 		return "", fmt.Errorf("API key not found")
 	}
-	apiKey := match[1]
-
-	return apiKey, nil
+	return match[1], nil
 }
 
-func GetAllProductsWithParams(
-	placeID string,
+func (s *Scraper) GetAllProductsWithParams(
 	percentageRequiredOutOf100 float64,
 	concurrencyLimit int,
 	pageSize int,
 	useProxy bool,
 ) (
-	products []shared.Product,
+	products []models.Product,
 	err error,
 ) {
-
 	fmt.Printf("Using proxies: %v\n", useProxy)
-	APIKey, err := GetXCGAPIKey()
+	if useProxy && !s.cfg.Proxy.configured() {
+		return []models.Product{}, errProxyNotConfigured
+	}
+	APIKey, err := s.GetXCGAPIKey()
 	if err != nil {
-		return []shared.Product{}, err
+		return []models.Product{}, err
 	}
 	fmt.Println("API key retrieved: " + APIKey)
 
 	percentageRequired := percentageRequiredOutOf100 / 100.0
 
-	shared.InitProxyVars()
-
-	initResp, err := DoAPICall(placeID, 1, 1, useProxy, APIKey)
+	initResp, err := s.DoAPICall(1, 1, useProxy, APIKey)
 	if err != nil {
-		return []shared.Product{}, err
+		return []models.Product{}, err
 	}
 
 	pages := initResp.ProductsFound/pageSize + 1
 
 	fmt.Println("making limiters for concurrency of " + fmt.Sprint(concurrencyLimit))
-	concurrencyLimiter = make(chan int, concurrencyLimit)
+	concurrencyLimiter := make(chan int, concurrencyLimit)
 
 	wg := sync.WaitGroup{}
 
@@ -268,24 +225,27 @@ waitTillWeGotEnoughProducts:
 		for i := 1; i <= pages; i++ {
 			concurrencyLimiter <- 1
 			wg.Add(1)
+			productsMutex.Lock()
+			found := len(products)
+			productsMutex.Unlock()
 			fmt.Printf(
 				"--- Acc: %d / %d (%d%s)\n",
-				len(products),
+				found,
 				productsRequired,
-				int((float32(len(products))/float32(productsRequired))*100),
+				int((float32(found)/float32(productsRequired))*100),
 				"%",
 			)
-			if len(products) >= int(float64(initResp.ProductsFound)*percentageRequired) {
+			if found >= int(float64(initResp.ProductsFound)*percentageRequired) {
 				<-concurrencyLimiter
 				wg.Done()
 				fmt.Println("==========      Got enough products, breaking (pending processes will still finish)")
-				mayQuit = true
+				s.mayQuit.Store(true)
 				break waitTillWeGotEnoughProducts
 			}
 			go func(page int) {
 				defer wg.Done()
 				defer func() { <-concurrencyLimiter }()
-				responseObject, err := DoAPICall(placeID, page, pageSize, useProxy, APIKey)
+				responseObject, err := s.DoAPICall(page, pageSize, useProxy, APIKey)
 				if err != nil {
 					fmt.Println(err)
 				}
@@ -305,6 +265,6 @@ waitTillWeGotEnoughProducts:
 
 	wg.Wait()
 
-	fmt.Printf("[TOTAL BANDWIDTH] %.2f MB\n", float64(totalBandwidth)/1024.0/1024.0)
+	fmt.Printf("[TOTAL BANDWIDTH] %.2f MB\n", float64(s.stats.bandwidth.Load())/1024.0/1024.0)
 	return products, nil
 }

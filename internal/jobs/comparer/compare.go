@@ -3,6 +3,7 @@ package comparer
 import (
 	"errors"
 	"fmt"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
 	filestore "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store"
 	util "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store/util"
@@ -16,7 +17,7 @@ func Compare(
 	excludePromotions bool,
 ) (
 	jsonFileLocation string,
-	diff []shared.PriceDifference,
+	diff []models.PriceDifference,
 	err error,
 ) {
 	fmt.Printf("Comparing %q to %q\n", laterFile, earlierFile)
@@ -28,7 +29,7 @@ func Compare(
 		!excludePromotions,
 	))
 
-	diff, err = filestore.GetJSON[[]shared.PriceDifference](key)
+	diff, err = filestore.GetJSON[[]models.PriceDifference](key)
 	if err == nil {
 		fmt.Printf("Already compared %q to %q\n", laterFile, earlierFile)
 		return key, diff, nil

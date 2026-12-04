@@ -2,19 +2,18 @@ package util
 
 import (
 	"errors"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 	filestore "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store"
 	"sort"
 	"strings"
-
-	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
 )
 
-func SaveProductsToFileStore(placeID string, products []shared.Product, key string) error {
+func SaveProductsToFileStore(placeID string, products []models.Product, key string) error {
 	return filestore.GetS3FileStore().PutJSON(StoreKey(ProductsFolder, placeID, key), products)
 }
 
-func GetProductsFromFileStore(placeID string, key string) ([]shared.Product, error) {
-	return filestore.GetJSON[[]shared.Product](StoreKey(ProductsFolder, placeID, key))
+func GetProductsFromFileStore(placeID string, key string) ([]models.Product, error) {
+	return filestore.GetJSON[[]models.Product](StoreKey(ProductsFolder, placeID, key))
 }
 
 func ListProductKeysNewestFirst(placeID string) ([]string, error) {

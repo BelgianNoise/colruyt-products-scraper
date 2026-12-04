@@ -3,37 +3,28 @@ package scraper
 import (
 	"encoding/json"
 	"fmt"
-	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
+
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 )
 
 // For some reason the promotions endpoint does not have any rate limiting.
 // So we don't need to do the hokey pokey with proxies, and we can just
 // run sequentially.
-func GetAllPromotions(
-	placeID string,
-	products []shared.Product,
-) (
-	promotions []shared.Promotion,
-	err error,
-) {
-
-	useProxies := false
-	if os.Getenv("USE_PROXY") == "true" {
-		useProxies = true
-	}
+func (s *Scraper) GetAllPromotions(products []models.Product) (promotions []models.Promotion, err error) {
+	useProxies := s.cfg.UseProxy
 
 	fmt.Printf("Using proxies: %v\n", useProxies)
-	APIKey, err := GetXCGAPIKey()
+	if useProxies && !s.cfg.Proxy.configured() {
+		return []models.Promotion{}, errProxyNotConfigured
+	}
+	APIKey, err := s.GetXCGAPIKey()
 	if err != nil {
-		return []shared.Promotion{}, err
+		return []models.Promotion{}, err
 	}
 	fmt.Println("API key retrieved: " + APIKey)
-
-	shared.InitProxyVars()
 
 	var promotionIDMap = map[string]string{} // Simulate a Set
 	for _, prod := range products {
@@ -44,10 +35,10 @@ func GetAllPromotions(
 
 	fmt.Println("Promotions to scrape: ", len(promotionIDMap))
 
-	var promotionsScraped = map[string]shared.Promotion{}
-	for id, _ := range promotionIDMap {
+	var promotionsScraped = map[string]models.Promotion{}
+	for id := range promotionIDMap {
 		if _, ok := promotionsScraped[id]; !ok {
-			promo, err := GetOnePromotion(placeID, id, useProxies, APIKey)
+			promo, err := s.GetOnePromotion(id, useProxies, APIKey)
 			if err == nil {
 				promotionsScraped[id] = promo
 				fmt.Printf("Promotion scraped: %q\n", promo.PromotionID)
@@ -65,25 +56,24 @@ func GetAllPromotions(
 }
 
 type PromotionResponse struct {
-	Promotion []shared.Promotion `json:"promotion"`
+	Promotion []models.Promotion `json:"promotion"`
 }
 
-func getOnePromotionHelper(
-	placeID string,
+func (s *Scraper) getOnePromotionHelper(
 	promotionID string,
 	useProxy bool,
 	XCGAPIKey string,
 ) (
-	promotion shared.Promotion,
+	promotion models.Promotion,
 	err error,
 ) {
-	requestUrl, urlErr := url.ParseRequestURI(ColruytPromotionAPIEndpoint)
+	requestUrl, urlErr := url.ParseRequestURI(s.cfg.PromotionsEndpoint)
 	if urlErr != nil {
 		return promotion, urlErr
 	}
 	queryParams := requestUrl.Query()
 	queryParams.Set("clientCode", "CLP")
-	queryParams.Set("placeId", placeID)
+	queryParams.Set("placeId", s.placeID)
 	queryParams.Set("promotionIds", promotionID)
 	requestUrl.RawQuery = queryParams.Encode()
 
@@ -95,68 +85,64 @@ func getOnePromotionHelper(
 	request.Header.Set("User-Agent", userAgent)
 	request.Header.Set("X-CG-APIKey", XCGAPIKey)
 
-	// Add all cookies to the request
-	for _, cookie := range cookies {
-		request.AddCookie(&http.Cookie{
-			Name:  cookie.Name,
-			Value: cookie.Value,
-		})
-	}
+	s.addCookies(request)
 
 	var response *http.Response
 	var responseErr error
 
 	if useProxy {
-		response, responseErr = shared.UseProxy(request)
+		response, responseErr = s.proxy.do(request)
 	} else {
 		response, responseErr = http.DefaultClient.Do(request)
 	}
+	s.stats.requests.Add(1)
 	if responseErr != nil {
+		s.stats.failedRequests.Add(1)
 		return promotion, responseErr
 	}
 
 	defer response.Body.Close()
 	bodyBytes, err := io.ReadAll(response.Body)
 	if err != nil {
+		s.stats.failedRequests.Add(1)
 		return promotion, err
 	}
+	s.stats.bandwidth.Add(int64(len(bodyBytes)))
 
 	var apiResponse PromotionResponse
 	err = json.Unmarshal(bodyBytes, &apiResponse)
 	if err != nil {
+		s.stats.failedRequests.Add(1)
 		return promotion, err
 	}
 	if len(apiResponse.Promotion) == 0 {
+		s.stats.failedRequests.Add(1)
 		return promotion, fmt.Errorf("no promotion found for id %q", promotionID)
 	}
 	return apiResponse.Promotion[0], nil
 }
 
-// Using tryCount like this only works if we are not running in goroutines.
-var tryCount = 0
-
-func GetOnePromotion(
-	placeID string,
-	promorionID string,
+func (s *Scraper) GetOnePromotion(
+	promotionID string,
 	useProxy bool,
 	XCGAPIKey string,
 ) (
-	promotion shared.Promotion,
+	promotion models.Promotion,
 	err error,
 ) {
-	tryCount++
-	if tryCount > 5 {
+	s.tryCount++
+	if s.tryCount > 5 {
 		// Reset tryCount for next call
-		tryCount = 0
-		return promotion, fmt.Errorf("[%q] Tried 5 times to get promotion", promorionID)
+		s.tryCount = 0
+		return promotion, fmt.Errorf("[%q] Tried 5 times to get promotion", promotionID)
 	}
-	promotion, err = getOnePromotionHelper(placeID, promorionID, useProxy, XCGAPIKey)
+	promotion, err = s.getOnePromotionHelper(promotionID, useProxy, XCGAPIKey)
 	if err != nil {
 		fmt.Println(err.Error())
-		LoadCookies()
-		return GetOnePromotion(placeID, promorionID, useProxy, XCGAPIKey)
-	} else {
-		tryCount = 0
-		return promotion, nil
+		s.stats.cookieReloads.Add(1)
+		s.LoadCookies()
+		return s.GetOnePromotion(promotionID, useProxy, XCGAPIKey)
 	}
+	s.tryCount = 0
+	return promotion, nil
 }

@@ -1,4 +1,4 @@
-package shared
+package models
 
 type PriceDifference struct {
 	LongName              string  `json:"longName"`

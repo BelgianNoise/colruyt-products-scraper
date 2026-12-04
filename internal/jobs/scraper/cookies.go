@@ -2,6 +2,7 @@ package scraper
 
 import (
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -10,15 +11,13 @@ import (
 	"github.com/go-rod/stealth"
 )
 
-var cookies []*proto.NetworkCookie = []*proto.NetworkCookie{}
-
-func LoadCookies() {
-	if IgnoreCookies {
+func (s *Scraper) LoadCookies() {
+	if s.cfg.IgnoreCookies {
 		fmt.Printf("====== cookies loading skipped because of env variable\n")
 		return
 	}
 
-	l, browser := launchBrowser()
+	l, browser := s.launchBrowser()
 	defer l.Cleanup()
 	defer browser.MustClose()
 
@@ -32,23 +31,54 @@ func LoadCookies() {
 	fmt.Println("====== waiting 10 seconds for page to load")
 	time.Sleep(10 * time.Second)
 
-	cookies = extractCookiesFromPage(page)
+	cookies := extractCookiesFromPage(page)
+	s.cookiesMu.Lock()
+	s.cookies = cookies
+	s.cookiesMu.Unlock()
 }
 
-func launchBrowser() (*launcher.Launcher, *rod.Browser) {
-	var browser *rod.Browser
-	var l *launcher.Launcher
+func (s *Scraper) reloadCookies() {
+	s.waitIsReloadingCookies <- true
+	s.stats.cookieReloads.Add(1)
+	s.LoadCookies()
+	<-s.waitIsReloadingCookies
+}
 
-	fmt.Printf("====== starting browser (headless: %v)\n", Headless)
+func (s *Scraper) addCookies(req *http.Request) {
+	s.cookiesMu.RLock()
+	defer s.cookiesMu.RUnlock()
+	for _, cookie := range s.cookies {
+		req.AddCookie(&http.Cookie{
+			Name:  cookie.Name,
+			Value: cookie.Value,
+		})
+	}
+}
 
-	l = launcher.New().
+func (s *Scraper) keepCookies(resp *http.Response) {
+	s.cookiesMu.Lock()
+	defer s.cookiesMu.Unlock()
+	for _, cookie := range resp.Cookies() {
+		fmt.Printf("Set Cookie: %s=%s\n", cookie.Name, cookie.Value)
+		s.cookies = append(s.cookies, &proto.NetworkCookie{
+			Name:  cookie.Name,
+			Value: cookie.Value,
+		})
+	}
+}
+
+func (s *Scraper) launchBrowser() (*launcher.Launcher, *rod.Browser) {
+	headless := s.cfg.Headless
+	fmt.Printf("====== starting browser (headless: %v)\n", headless)
+
+	l := launcher.New().
 		Leakless(false).
-		Headless(Headless).
-		Devtools(!Headless).
-		NoSandbox(Headless)
+		Headless(headless).
+		Devtools(!headless).
+		NoSandbox(headless)
 	url := l.MustLaunch()
 
-	browser = rod.New().
+	browser := rod.New().
 		ControlURL(url).
 		Trace(true). // Trace shows verbose debug information for each action executed
 		SlowMotion(1 * time.Second).

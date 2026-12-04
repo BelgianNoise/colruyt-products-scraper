@@ -1,11 +1,13 @@
 package shared
 
+import "github.com/BelgianNoise/colruyt-products-scraper/internal/models"
+
 func CompareLists(
-	laterList []Product,
-	earlierList []Product,
+	laterList []models.Product,
+	earlierList []models.Product,
 	excludePromotions bool,
 ) (
-	diff []PriceDifference,
+	diff []models.PriceDifference,
 	up int,
 	down int,
 ) {
@@ -19,7 +21,7 @@ func CompareLists(
 				if laterProduct.Price.BasicPrice != 0 && earlierProduct.Price.BasicPrice != 0 {
 					if laterProduct.Price.BasicPrice != earlierProduct.Price.BasicPrice {
 						change := laterProduct.Price.BasicPrice - earlierProduct.Price.BasicPrice
-						diff = append(diff, PriceDifference{
+						diff = append(diff, models.PriceDifference{
 							LongName:              laterProduct.LongName,
 							PriceChange:           change,
 							PriceChangePercentage: (change) / earlierProduct.Price.BasicPrice,

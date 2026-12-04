@@ -9,6 +9,10 @@ import (
 
 var placeIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+func ValidPlaceID(placeID string) bool {
+	return placeIDPattern.MatchString(placeID)
+}
+
 func ParsePlaceIDFlag() string {
 	return ParsePlaceIDArgs(os.Args[0], os.Args[1:])
 }

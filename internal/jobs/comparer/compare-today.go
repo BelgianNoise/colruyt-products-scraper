@@ -2,6 +2,7 @@ package comparer
 
 import (
 	"fmt"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
 	filestore "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store"
 	util "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store/util"
@@ -54,8 +55,8 @@ func CompareTodayToPrevious(placeID string) (
 
 	println("Sorting changes...")
 
-	var increases = []shared.PriceDifference{}
-	var decreases = []shared.PriceDifference{}
+	var increases = []models.PriceDifference{}
+	var decreases = []models.PriceDifference{}
 	for _, d := range changes {
 		if d.PriceChangePercentage >= 0.01 {
 			increases = append(increases, d)

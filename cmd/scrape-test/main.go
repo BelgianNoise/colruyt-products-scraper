@@ -6,7 +6,6 @@ import (
 	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
 
 	"github.com/joho/godotenv"
-	_ "github.com/lib/pq"
 )
 
 func main() {
@@ -15,11 +14,10 @@ func main() {
 		panic(err)
 	}
 	placeID := shared.ParsePlaceIDFlag()
-	scraper.InitVariables()
-	scraper.LoadCookies()
-	shared.InitProxyVars()
+	s := scraper.New(placeID, scraper.ConfigFromEnv())
+	s.LoadCookies()
 
-	products, err := scraper.GetAllProductsWithParams(placeID, 30.0, 2, 250, false)
+	products, err := s.GetAllProductsWithParams(30.0, 2, 250, false)
 	if err != nil {
 		panic(err)
 	}
@@ -29,7 +27,7 @@ func main() {
 			println(product.Promotion[0].TechPromoID)
 		}
 	}
-	promotions, err := scraper.GetAllPromotions(placeID, products)
+	promotions, err := s.GetAllPromotions(products)
 	if err != nil {
 		panic(err)
 	}
