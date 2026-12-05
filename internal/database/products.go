@@ -67,8 +67,8 @@ type promotionRow struct {
 	LinkedProducts        string `db:"linked_products"` // technical article numbers, comma separated
 	CommercialPromotionID string `db:"commercial_promotion_id"`
 	FolderID              string `db:"folder_id"`
-	MaxTimes              int64  `db:"max_times"`
-	Personalised          bool   `db:"personalised"`
+	MaxTimes              string `db:"max_times"`    // strings, like the old literals: the
+	Personalised          string `db:"personalised"` // live columns are text, not integer/boolean
 	PromotionKind         string `db:"promotion_kind"`
 	PromotionType         string `db:"promotion_type"`
 	PublicationStartDate  string `db:"publication_start_date"`
@@ -177,8 +177,8 @@ func toPromotionRow(p models.Promotion) promotionRow {
 		LinkedProducts:        strings.Join(linked, ","),
 		CommercialPromotionID: p.CommercialPromotionID,
 		FolderID:              p.FolderID,
-		MaxTimes:              p.MaxTimes,
-		Personalised:          p.Personalised,
+		MaxTimes:              strconv.FormatInt(p.MaxTimes, 10),
+		Personalised:          strconv.FormatBool(p.Personalised),
 		PromotionKind:         p.PromotionKind,
 		PromotionType:         p.PromotionType,
 		PublicationStartDate:  p.PublicationStartDate,
