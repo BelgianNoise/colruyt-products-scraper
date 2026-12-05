@@ -1,6 +1,7 @@
 services:
   cps-orchestrator:
     image: ghcr.io/belgiannoise/colruyt-products-scraper:latest
+    pull_policy: always                  # check GHCR for a newer :latest on every up/recreate
     container_name: cps-orchestrator
     restart: unless-stopped
     env_file:
