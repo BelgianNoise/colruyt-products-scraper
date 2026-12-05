@@ -3,6 +3,14 @@ name: Docker
 on:
   push:
     branches: main
+    paths:
+      - go.mod
+      - go.sum
+      - cmd/**
+      - internal/**
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/docker.yaml
   workflow_dispatch:
 
 permissions:
