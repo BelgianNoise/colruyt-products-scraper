@@ -15,13 +15,10 @@ import (
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 )
 
-type Job struct {
-	ScheduleID *int64 // nil for a manual start
-	PlaceID    string
-	Mode       models.Mode
-	Trigger    models.Trigger
-}
+// pollInterval is how often an idle worker checks the queue.
+const pollInterval = 5 * time.Second
 
+// Executor runs the executions queued in the database.
 type Executor struct {
 	db       *database.OrchestratorDB
 	binary   string
@@ -29,99 +26,54 @@ type Executor struct {
 	timeout  time.Duration
 
 	wg sync.WaitGroup
-
-	mu      sync.Mutex
-	ready   *sync.Cond     // signalled when a job is queued or the executor stops
-	pending []Job          // queued jobs, oldest first
-	stopped bool           // no new jobs are taken once set
-	active  map[int64]bool // schedules with an execution queued or running
 }
 
 func NewExecutor(db *database.OrchestratorDB, binary string, parallel int, timeout time.Duration) *Executor {
-	e := &Executor{
+	return &Executor{
 		db:       db,
 		binary:   binary,
 		parallel: parallel,
 		timeout:  timeout,
-		active:   map[int64]bool{},
 	}
-	e.ready = sync.NewCond(&e.mu)
-	return e
 }
 
 func (e *Executor) Start(ctx context.Context) {
-	// Stop the executor when ctx is done. This will unblock workers waiting for a job.
-	go func() {
-		<-ctx.Done()
-		e.mu.Lock()
-		e.stopped = true
-		e.mu.Unlock()
-		e.ready.Broadcast()
-	}()
 	for i := 0; i < e.parallel; i++ {
 		e.wg.Add(1)
 		go func() {
 			defer e.wg.Done()
-			for {
-				job, ok := e.next()
-				if !ok {
-					return
-				}
-				e.run(ctx, job)
-				e.release(job)
-			}
+			e.work(ctx)
 		}()
 	}
 }
 
-func (e *Executor) next() (Job, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for len(e.pending) == 0 && !e.stopped {
-		e.ready.Wait()
-	}
-	if e.stopped {
-		return Job{}, false
-	}
-	job := e.pending[0]
-	e.pending = e.pending[1:]
-	return job, true
-}
-
 func (e *Executor) Wait() { e.wg.Wait() }
 
-func (e *Executor) Enqueue(job Job) {
-	e.mu.Lock()
-	if job.ScheduleID != nil {
-		e.active[*job.ScheduleID] = true
-	}
-	e.pending = append(e.pending, job)
-	e.mu.Unlock()
-	e.ready.Signal()
-}
-
-func (e *Executor) Busy(scheduleID int64) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.active[scheduleID]
-}
-
-func (e *Executor) release(job Job) {
-	if job.ScheduleID != nil {
-		e.mu.Lock()
-		delete(e.active, *job.ScheduleID)
-		e.mu.Unlock()
+// work runs queued executions one by one until ctx is done.
+func (e *Executor) work(ctx context.Context) {
+	for ctx.Err() == nil {
+		execution, err := e.db.ClaimExecution(ctx)
+		if err == nil {
+			e.run(ctx, execution)
+			continue // there may be more in the queue
+		}
+		if !errors.Is(err, database.ErrNotFound) && ctx.Err() == nil {
+			fmt.Printf("[executor] %v\n", err)
+		}
+		sleep(ctx, pollInterval)
 	}
 }
 
-func (e *Executor) run(ctx context.Context, job Job) {
-	execution, err := e.db.CreateExecution(ctx, job.ScheduleID, job.PlaceID, job.Mode, job.Trigger)
-	if err != nil {
-		fmt.Printf("[executor] %v\n", err)
-		return
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
 	}
+}
+
+func (e *Executor) run(ctx context.Context, execution models.Execution) {
 	id := execution.ID
-	fmt.Printf("[executor] execution %d started (%s, %s)\n", id, job.PlaceID, job.Mode)
+	fmt.Printf("[executor] execution %d started (%s, %s)\n", id, execution.PlaceID, execution.Mode)
 
 	runCtx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
@@ -130,7 +82,7 @@ func (e *Executor) run(ctx context.Context, job Job) {
 	cmd.Stdout = out
 	cmd.Stderr = out
 	cmd.WaitDelay = 10 * time.Second // after a kill, don't wait forever for output
-	err = cmd.Run()
+	err := cmd.Run()
 	out.Flush()
 
 	var reason string
@@ -144,13 +96,29 @@ func (e *Executor) run(ctx context.Context, job Job) {
 	}
 	if reason == "" {
 		fmt.Printf("[executor] execution %d finished\n", id)
-		return
+		reason = "finished without recording its result"
+	} else {
+		fmt.Printf("[executor] execution %d: %s\n", id, reason)
 	}
-	fmt.Printf("[executor] execution %d: %s\n", id, reason)
-	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cleanupCancel()
-	if err := e.db.FailIfRunning(cleanupCtx, id, reason); err != nil {
+	e.failIfRunning(ctx, id, reason)
+}
+
+// failIfRunning makes sure the execution is no longer marked running, because
+// that would block its schedule. It retries until that worked or ctx is done;
+// after a stop, the next start cleans up what is left.
+func (e *Executor) failIfRunning(ctx context.Context, id int64, reason string) {
+	for {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := e.db.FailIfRunning(cleanupCtx, id, reason)
+		cancel()
+		if err == nil {
+			return
+		}
 		fmt.Printf("[executor] %v\n", err)
+		if ctx.Err() != nil {
+			return
+		}
+		sleep(ctx, pollInterval)
 	}
 }
 

@@ -23,6 +23,7 @@ const (
 type Status string
 
 const (
+	StatusQueued  Status = "queued"
 	StatusRunning Status = "running"
 	StatusSuccess Status = "success"
 	StatusFailed  Status = "failed"
@@ -63,13 +64,17 @@ type Execution struct {
 	Mode       Mode       `db:"mode"`
 	Trigger    Trigger    `db:"trigger"`
 	Status     Status     `db:"status"`
-	StartedAt  time.Time  `db:"started_at"`
+	QueuedAt   time.Time  `db:"queued_at"`
+	StartedAt  *time.Time `db:"started_at"` // nil while queued
 	FinishedAt *time.Time `db:"finished_at"`
 	Error      *string    `db:"error"`
 }
 
 func (e Execution) Duration() *time.Duration {
-	return duration(e.StartedAt, e.FinishedAt)
+	if e.StartedAt == nil {
+		return nil
+	}
+	return duration(*e.StartedAt, e.FinishedAt)
 }
 
 type Run struct {
