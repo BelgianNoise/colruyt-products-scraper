@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,12 +12,11 @@ import (
 )
 
 type Scheduler struct {
-	db       *database.OrchestratorDB
-	executor *Executor
+	db *database.OrchestratorDB
 }
 
-func NewScheduler(db *database.OrchestratorDB, executor *Executor) *Scheduler {
-	return &Scheduler{db: db, executor: executor}
+func NewScheduler(db *database.OrchestratorDB) *Scheduler {
+	return &Scheduler{db: db}
 }
 
 // Run checks the schedules at the start of every minute until ctx is done.
@@ -35,7 +35,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-// tick triggers every active schedule that is due at minute t.
+// tick queues an execution for every active schedule that is due at minute t.
 func (s *Scheduler) tick(ctx context.Context, t time.Time) {
 	schedules, err := s.db.ListActiveSchedules(ctx)
 	if err != nil {
@@ -51,22 +51,15 @@ func (s *Scheduler) tick(ctx context.Context, t time.Time) {
 		if !due {
 			continue
 		}
-		if s.executor.Busy(sc.ID) {
-			fmt.Printf("[scheduler] schedule %d (%s, %s) skipped: previous execution still queued or running\n", sc.ID, sc.PlaceID, sc.Mode)
+		id, err := s.db.EnqueueSchedule(ctx, sc, t)
+		if errors.Is(err, database.ErrAlreadyTriggered) {
 			continue
 		}
-		claimed, err := s.db.ClaimSchedule(ctx, sc.ID, t)
 		if err != nil {
 			fmt.Printf("[scheduler] %v\n", err)
 			continue
 		}
-		if !claimed {
-			continue // already triggered for this minute
-		}
-		id := sc.ID
-		job := Job{ScheduleID: &id, PlaceID: sc.PlaceID, Mode: sc.Mode, Trigger: models.TriggerCron}
-		s.executor.Enqueue(job)
-		fmt.Printf("[scheduler] schedule %d (%s, %s) triggered\n", sc.ID, sc.PlaceID, sc.Mode)
+		fmt.Printf("[scheduler] schedule %d (%s, %s) queued as execution %d\n", sc.ID, sc.PlaceID, sc.Mode, id)
 	}
 }
 

@@ -59,7 +59,7 @@ Everything runs in one Docker container, `cps serve` (see `deploy/`). It reads t
 | `scrape_and_basic_compare` | scraper → comparer |
 | `scrape_and_advanced_compare` | scraper → comparer, inserter (database) → pp |
 
-Missed runs are not caught up, at most `MAX_PARALLEL_EXECUTIONS` executions run at the same time, and an execution is stopped after `EXECUTION_TIMEOUT`. The comparer needs a dump from the previous day, so it fails on a store's first day.
+Due schedules are queued in `scraper.execution` (status `queued`), so the queue survives a restart. Missed runs are not caught up, at most `MAX_PARALLEL_EXECUTIONS` executions run at the same time, and an execution is stopped after `EXECUTION_TIMEOUT`. The comparer needs a dump from the previous day, so it fails on a store's first day.
 
 Start an execution by hand:
 

@@ -57,14 +57,18 @@ CREATE TABLE scraper.execution (
     place_id        text NOT NULL REFERENCES scraper.store ON DELETE CASCADE,
     mode            text NOT NULL,                   -- copied from the schedule, so history stays correct
     trigger         text NOT NULL CHECK (trigger IN ('cron', 'manual')),
-    started_at      timestamptz NOT NULL DEFAULT now(),
+    queued_at       timestamptz NOT NULL DEFAULT now(),
+    started_at      timestamptz DEFAULT now(),       -- null while queued
     finished_at     timestamptz,
     duration        interval GENERATED ALWAYS AS (finished_at - started_at) VIRTUAL,
-    status          text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'failed')),
+    status          text NOT NULL DEFAULT 'running' CHECK (status IN ('queued', 'running', 'success', 'failed')),
     error           text
 );
 CREATE INDEX execution_place_started_idx ON scraper.execution (place_id, started_at DESC);
 CREATE INDEX execution_schedule_started_idx ON scraper.execution (schedule_id, started_at DESC);
+CREATE INDEX execution_queue_idx ON scraper.execution (queued_at, id) WHERE status = 'queued';
+-- At most one queued or running execution per schedule.
+CREATE UNIQUE INDEX execution_schedule_active_idx ON scraper.execution (schedule_id) WHERE status IN ('queued', 'running');
 
 -- One job (scraper, comparer, inserter, pp) within an execution, with its statistics.
 CREATE TABLE scraper.run (

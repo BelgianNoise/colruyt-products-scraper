@@ -24,6 +24,30 @@ func (o *OrchestratorDB) CreateExecution(ctx context.Context, scheduleID *int64,
 	return e, nil
 }
 
+// ClaimExecution takes the oldest queued execution and marks it running.
+// It returns ErrNotFound if the queue is empty.
+func (o *OrchestratorDB) ClaimExecution(ctx context.Context) (models.Execution, error) {
+	rows, _ := o.pool.Query(ctx, `
+		UPDATE scraper.execution
+		SET status = 'running', started_at = now()
+		WHERE id = (
+			SELECT id FROM scraper.execution
+			WHERE status = 'queued'
+			ORDER BY queued_at, id
+			LIMIT 1
+			FOR UPDATE SKIP LOCKED
+		)
+		RETURNING `+columnList[models.Execution]())
+	e, err := pgx.CollectOneRow(rows, pgx.RowToStructByName[models.Execution])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e, ErrNotFound
+	}
+	if err != nil {
+		return e, fmt.Errorf("claim execution: %w", err)
+	}
+	return e, nil
+}
+
 func (o *OrchestratorDB) GetExecution(ctx context.Context, id int64) (models.Execution, error) {
 	rows, _ := o.pool.Query(ctx, `
 		SELECT `+columnList[models.Execution]()+`

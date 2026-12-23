@@ -20,6 +20,7 @@ type Config struct {
 func Serve(ctx context.Context, db *database.OrchestratorDB, cfg Config) error {
 	// Nothing can still be running when we start: executions left "running"
 	// were interrupted by a stop or crash of the previous orchestrator.
+	// Queued executions stay queued and are picked up by the executor.
 	n, err := db.FailAllRunning(ctx, "interrupted: orchestrator restarted")
 	if err != nil {
 		return err
@@ -30,7 +31,7 @@ func Serve(ctx context.Context, db *database.OrchestratorDB, cfg Config) error {
 
 	executor := NewExecutor(db, cfg.Binary, cfg.MaxParallel, cfg.ExecutionTimeout)
 	executor.Start(ctx)
-	scheduler := NewScheduler(db, executor)
+	scheduler := NewScheduler(db)
 	go scheduler.Run(ctx)
 
 	mux := http.NewServeMux()
