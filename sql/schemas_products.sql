@@ -53,8 +53,8 @@ CREATE TABLE products.price (
     quantity_price              numeric,            -- null: none (or unknown: not scraped before December 2023)
     quantity_price_quantity     numeric,            -- pieces needed for quantity_price
     is_red_price                boolean NOT NULL,
-    measurement_unit            text NOT NULL,      -- K, L, S (piece), M
-    measurement_unit_price      numeric NOT NULL,
+    measurement_unit            text NOT NULL,      -- K, L, S (piece), D (dose), M
+    measurement_unit_price      numeric,            -- null: unknown (non-food before 22 November 2023)
     recommended_quantity        numeric,
     PRIMARY KEY (product_id, place_id, scraped_at)  -- also serves the price history of a product
 );
