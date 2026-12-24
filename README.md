@@ -29,7 +29,8 @@ colruyt-data/
 │   ├── pp-mini.json                 top 10 of pp.json
 │   ├── pp-changes.json              deals that are new (or got >5% better) since the previous run
 │   └── pp-changes-mini.json         top 10 of pp-changes.json
-├── promotions/<place-id>/           not public (one file per promotion)
+├── promotions/<place-id>/           public: list + download
+│   └── 100625COLR_2026-12-16.json   one file per promotion, named after its ID and start date (older files: ID only)
 └── price-changes/<place-id>/        not public (cached comparisons)
 ```
 
