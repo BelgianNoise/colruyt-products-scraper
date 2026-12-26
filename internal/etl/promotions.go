@@ -1,10 +1,12 @@
 package etl
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
 
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 )
 
@@ -18,10 +20,12 @@ type RawPromotions struct {
 type CleanPromotions struct {
 	PlaceID    string
 	ScrapedAt  time.Time
-	Promotions []*models.CleanPromotion
+	Promotions []models.CleanPromotion
 }
 
-type PromotionsETL struct{}
+type PromotionsETL struct {
+	DB *database.OrchestratorDB
+}
 
 func (e *PromotionsETL) Name() string { return "promotions" }
 
@@ -37,7 +41,7 @@ func (e *PromotionsETL) Transform(raw RawPromotions) (CleanPromotions, error) {
 	}
 
 	clean := CleanPromotions{PlaceID: raw.PlaceID, ScrapedAt: raw.ScrapedAt}
-	added := map[promotionKey]*models.CleanPromotion{}
+	added := map[promotionKey]int{}
 	for _, product := range raw.Products {
 		for _, productPromotion := range product.Promotion {
 			parsed, err := models.NewCleanPromotion(productPromotion)
@@ -45,19 +49,41 @@ func (e *PromotionsETL) Transform(raw RawPromotions) (CleanPromotions, error) {
 				return CleanPromotions{}, fmt.Errorf("product %s: %w", product.ProductID, err)
 			}
 			key := promotionKey{parsed.ColruytID, parsed.StartDate.Format(time.DateOnly)}
-			promotion, ok := added[key]
+			i, ok := added[key]
 			if !ok {
-				promotion = &parsed
 				if d, ok := details[key]; ok {
-					promotion.AddDetails(d)
+					parsed.AddDetails(d)
 				}
-				added[key] = promotion
-				clean.Promotions = append(clean.Promotions, promotion)
+				i = len(clean.Promotions)
+				added[key] = i
+				clean.Promotions = append(clean.Promotions, parsed)
 			}
+			promotion := &clean.Promotions[i]
 			if product.IsAvailable && !slices.Contains(promotion.ProductIDs, product.ProductID) {
 				promotion.ProductIDs = append(promotion.ProductIDs, product.ProductID)
 			}
 		}
 	}
 	return clean, nil
+}
+
+func (e *PromotionsETL) Load(ctx context.Context, data CleanPromotions) error {
+	return e.DB.InLoadTransaction(ctx, func(tx *database.LoadTx) error {
+		fmt.Printf("Saving %d promotions\n", len(data.Promotions))
+		for _, promotion := range data.Promotions {
+			promotionID, err := tx.UpsertPromotion(ctx, promotion)
+			if err != nil {
+				return err
+			}
+			if len(promotion.Benefits) > 0 { // empty when the details could not be scraped
+				if err := tx.ReplacePromotionBenefits(ctx, promotionID, promotion.Benefits); err != nil {
+					return err
+				}
+			}
+			if err := tx.UpsertPromotionProducts(ctx, promotionID, promotion.ProductIDs, data.PlaceID, data.ScrapedAt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

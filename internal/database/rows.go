@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -101,6 +102,20 @@ func upsert(key string) conflictClause {
 		return "ON CONFLICT (" + key + ") DO UPDATE SET (" + strings.Join(columns, ", ") +
 			") = (EXCLUDED." + strings.Join(columns, ", EXCLUDED.") + ")"
 	}
+}
+
+// upsertExcept is upsert, but keeps the given columns of an existing row.
+func upsertExcept(key string, keep ...string) conflictClause {
+	return func(columns []string) string {
+		return upsert(key)(slices.DeleteFunc(slices.Clone(columns), func(c string) bool {
+			return slices.Contains(keep, c)
+		}))
+	}
+}
+
+// onConflict is for conflicts that need their own SQL: ON CONFLICT <sql>.
+func onConflict(sql string) conflictClause {
+	return func([]string) string { return "ON CONFLICT " + sql }
 }
 
 // insertRows inserts rows into table with parameterized multi-row INSERTs,

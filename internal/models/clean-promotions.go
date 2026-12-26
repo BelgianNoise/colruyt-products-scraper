@@ -21,9 +21,18 @@ type CleanPromotion struct {
 }
 
 type CleanPromotionBenefit struct {
+	PromotionID        int64   `db:"promotion_id"` // set when the promotion is saved
 	Unit               string  `db:"unit"`
 	MinQuantity        int     `db:"min_quantity"`
 	DiscountPercentage float64 `db:"discount_percentage"`
+}
+
+type CleanPromotionProduct struct {
+	PromotionID int64     `db:"promotion_id"`
+	ProductID   string    `db:"product_id"`
+	PlaceID     string    `db:"place_id"`
+	FirstSeenAt time.Time `db:"first_seen_at"`
+	LastSeenAt  time.Time `db:"last_seen_at"`
 }
 
 const productPromotionDateLayout = "02-01-2006"

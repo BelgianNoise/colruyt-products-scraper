@@ -1,9 +1,12 @@
 package etl
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 )
 
@@ -18,7 +21,9 @@ type CleanProducts struct {
 	Prices   []models.CleanPrice
 }
 
-type ProductsETL struct{}
+type ProductsETL struct {
+	DB *database.OrchestratorDB
+}
 
 func (e *ProductsETL) Name() string { return "products" }
 
@@ -42,4 +47,24 @@ func (e *ProductsETL) Transform(raw RawProducts) (CleanProducts, error) {
 		clean.Prices = append(clean.Prices, price)
 	}
 	return clean, nil
+}
+
+func (e *ProductsETL) Load(ctx context.Context, data CleanProducts) error {
+	if len(data.Products) == 0 {
+		return errors.New("no products")
+	}
+	return e.DB.InLoadTransaction(ctx, func(tx *database.LoadTx) error {
+		fmt.Printf("Saving %d products and %d prices\n", len(data.Products), len(data.Prices))
+		if err := tx.UpsertProducts(ctx, data.Products); err != nil {
+			return err
+		}
+		productIDs := make([]string, len(data.Products))
+		for i, p := range data.Products {
+			productIDs[i] = p.ID
+		}
+		if err := tx.SetProductsFirstSeenAt(ctx, productIDs, data.Products[0].FirstSeenAt); err != nil {
+			return err
+		}
+		return tx.InsertPrices(ctx, data.Prices)
+	})
 }
