@@ -16,8 +16,7 @@ const (
 )
 
 const (
-	ProductsDB     = "DB_CONNECTION_STRING"              // products database: user:password@host:port/db, without scheme
-	OrchestratorDB = "ORCHESTRATOR_DB_CONNECTION_STRING" // orchestrator database: full connection string; optional for jobs
+	OrchestratorDB = "ORCHESTRATOR_DB_CONNECTION_STRING" // orchestrator database: full connection string; optional for cps scrape
 )
 
 const (

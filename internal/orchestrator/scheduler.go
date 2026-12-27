@@ -59,7 +59,7 @@ func (s *Scheduler) tick(ctx context.Context, t time.Time) {
 			fmt.Printf("[scheduler] %v\n", err)
 			continue
 		}
-		fmt.Printf("[scheduler] schedule %d (%s, %s) queued as execution %d\n", sc.ID, sc.PlaceID, sc.Mode, id)
+		fmt.Printf("[scheduler] schedule %d (place %s) queued as execution %d\n", sc.ID, sc.PlaceID, id)
 	}
 }
 

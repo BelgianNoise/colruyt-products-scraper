@@ -18,26 +18,14 @@ All files live in the bucket `colruyt-data` at **https://s3.nasaj.be/colruyt-dat
 colruyt-data/
 ├── products/<place-id>/             public: list + download
 │   └── 2026-12-02-08-00-00.json     one full product dump per scrape, named after the scrape time (UTC)
-├── drastische-dalers/<place-id>/    public: download
-│   ├── dd.json                      biggest price drops since the previous day
-│   └── dd-mini.json                 top 10 of dd.json
-├── sterkste-stijgers/<place-id>/    public: download
-│   ├── ss.json                      biggest price increases since the previous day
-│   └── ss-mini.json                 top 10 of ss.json
-├── prettige-prijzen/<place-id>/     public: download
-│   ├── pp.json                      products at least 5% below their 30-day average price
-│   ├── pp-mini.json                 top 10 of pp.json
-│   ├── pp-changes.json              deals that are new (or got >5% better) since the previous run
-│   └── pp-changes-mini.json         top 10 of pp-changes.json
-├── promotions/<place-id>/           public: list + download
-│   └── 100625COLR_2026-12-16.json   one file per promotion, named after its ID and start date (older files: ID only)
-└── price-changes/<place-id>/        not public (cached comparisons)
+└── promotions/<place-id>/           public: list + download
+    └── 100625COLR_2026-12-16.json   one file per promotion, named after its ID and start date (older files: ID only)
 ```
 
 Download a file directly, no credentials needed:
 
 ```bash
-curl https://s3.nasaj.be/colruyt-data/drastische-dalers/605/dd-mini.json
+curl https://s3.nasaj.be/colruyt-data/products/605/2026-12-23-08-30-51.json
 ```
 
 List the product dumps of a store (an S3 `ListObjectsV2` XML response, max 1000 keys per page; use `continuation-token` for the next page), or use any S3 client without credentials:
@@ -47,25 +35,21 @@ curl "https://s3.nasaj.be/colruyt-data?list-type=2&prefix=products/605/"
 aws s3 ls s3://colruyt-data/products/605/ --endpoint-url https://s3.nasaj.be --no-sign-request
 ```
 
-Only listing inside `products/` is allowed; the other public folders can be downloaded but not listed (their file names are fixed, see above).
-
 # Scheduling
 
-Everything runs in one Docker container, `cps serve` (see `deploy/`). It reads the stores and their schedules from PostgreSQL (`scraper.store` and `scraper.schedule`, see `sql/schemas_orchestrator.sql`), checks every minute which schedules are due, and runs each due one as an execution. Every execution and every job in it (run) is logged in `scraper.execution` and `scraper.run`.
+Everything runs in one Docker container, `cps serve` (see `deploy/`). It reads the stores and their schedules from PostgreSQL (`scraper.store` and `scraper.schedule`, see `sql/schemas_orchestrator.sql`), checks every minute which schedules are due, and runs each due one as an execution. Every execution is logged in `scraper.execution`, with its statistics.
 
-| Mode | Steps |
-|---|---|
-| `scrape_only` | scraper |
-| `scrape_and_insert` | scraper → inserter (database) |
-| `scrape_and_basic_compare` | scraper → comparer |
-| `scrape_and_advanced_compare` | scraper → comparer, inserter (database) → pp |
+An execution:
+1. scrapes the products, saves the raw dump to the bucket and loads the products and prices into the database,
+2. does the same for the promotions,
+3. recalculates the 30-day average and best price of every product (`sql/best_prices.sql`).
 
-Due schedules are queued in `scraper.execution` (status `queued`), so the queue survives a restart. Missed runs are not caught up, at most `MAX_PARALLEL_EXECUTIONS` executions run at the same time, and an execution is stopped after `EXECUTION_TIMEOUT`. The comparer needs a dump from the previous day, so it fails on a store's first day.
+Due schedules are queued in `scraper.execution` (status `queued`), so the queue survives a restart. Missed runs are not caught up, at most `MAX_PARALLEL_EXECUTIONS` executions run at the same time, and an execution is stopped after `EXECUTION_TIMEOUT`.
 
 Start an execution by hand:
 
 ```bash
-docker exec cps-orchestrator cps execute -place-id 605 -mode scrape_and_advanced_compare
+docker exec cps-orchestrator cps scrape -place-id 605
 ```
 
 # Anti-Bot protections and how to beat them
