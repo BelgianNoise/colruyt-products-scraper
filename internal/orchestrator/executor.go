@@ -73,7 +73,7 @@ func sleep(ctx context.Context, d time.Duration) {
 
 func (e *Executor) run(ctx context.Context, execution models.Execution) {
 	id := execution.ID
-	fmt.Printf("[executor] execution %d started (%s, %s)\n", id, execution.PlaceID, execution.Mode)
+	fmt.Printf("[executor] execution %d started (place %s)\n", id, execution.PlaceID)
 
 	runCtx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()

@@ -47,10 +47,10 @@ func (o *OrchestratorDB) EnqueueSchedule(ctx context.Context, sc models.Schedule
 			return ErrAlreadyTriggered
 		}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO scraper.execution (schedule_id, place_id, mode, trigger, status, started_at)
-			VALUES ($1, $2, $3, 'cron', 'queued', NULL)
+			INSERT INTO scraper.execution (schedule_id, place_id, trigger, status, started_at)
+			VALUES ($1, $2, 'cron', 'queued', NULL)
 			ON CONFLICT (schedule_id) WHERE status IN ('queued', 'running') DO NOTHING
-			RETURNING id`, sc.ID, sc.PlaceID, sc.Mode).Scan(&id)
+			RETURNING id`, sc.ID, sc.PlaceID).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlreadyActive
 		}

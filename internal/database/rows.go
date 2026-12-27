@@ -96,20 +96,14 @@ func doNothing(columns []string) string {
 	return "ON CONFLICT DO NOTHING"
 }
 
-// upsert overwrites every column of an existing row with the same key.
-func upsert(key string) conflictClause {
-	return func(columns []string) string {
-		return "ON CONFLICT (" + key + ") DO UPDATE SET (" + strings.Join(columns, ", ") +
-			") = (EXCLUDED." + strings.Join(columns, ", EXCLUDED.") + ")"
-	}
-}
-
-// upsertExcept is upsert, but keeps the given columns of an existing row.
+// upsertExcept overwrites an existing row with the same key, except the given columns.
 func upsertExcept(key string, keep ...string) conflictClause {
 	return func(columns []string) string {
-		return upsert(key)(slices.DeleteFunc(slices.Clone(columns), func(c string) bool {
+		update := slices.DeleteFunc(slices.Clone(columns), func(c string) bool {
 			return slices.Contains(keep, c)
-		}))
+		})
+		return "ON CONFLICT (" + key + ") DO UPDATE SET (" + strings.Join(update, ", ") +
+			") = (EXCLUDED." + strings.Join(update, ", EXCLUDED.") + ")"
 	}
 }
 
