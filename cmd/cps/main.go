@@ -1,6 +1,6 @@
 // Command cps runs the Colruyt jobs for one store:
 //
-//	cps scrape  -place-id 605   scrape products and promotions to storage
+//	cps scrape  -place-id 605   scrape products and promotions to storage and the database
 //	cps compare -place-id 605   compare today's dump with the previous day
 //	cps insert  -place-id 605   insert the latest dump into the database
 //	cps pp      -place-id 605   compute the prettige prijzen
@@ -40,7 +40,7 @@ import (
 var usage = `Usage: cps <command> [flags]
 
 Commands:
-  scrape  -place-id <id>   scrape products and promotions to storage
+  scrape  -place-id <id>   scrape products and promotions to storage and the database
   compare -place-id <id>   compare today's dump with the previous day
   insert  -place-id <id>   insert the latest dump into the database
   pp      -place-id <id>   compute the prettige prijzen
