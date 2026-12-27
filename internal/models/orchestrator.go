@@ -19,12 +19,17 @@ const (
 )
 
 type Store struct {
-	PlaceID   string    `db:"place_id"`
-	Name      string    `db:"name"`
-	Enabled   bool      `db:"enabled"`
-	Notes     *string   `db:"notes"`
-	CreatedAt time.Time `db:"created_at"`
-	UpdatedAt time.Time `db:"updated_at"`
+	PlaceID    string    `db:"place_id"`
+	Name       string    `db:"name"`
+	Enabled    bool      `db:"enabled"`
+	Street     string    `db:"street"` // with house number
+	PostalCode string    `db:"postal_code"`
+	City       string    `db:"city"`
+	Latitude   float64   `db:"latitude"`
+	Longitude  float64   `db:"longitude"`
+	Notes      *string   `db:"notes"`
+	CreatedAt  time.Time `db:"created_at"`
+	UpdatedAt  time.Time `db:"updated_at"`
 }
 
 type Schedule struct {

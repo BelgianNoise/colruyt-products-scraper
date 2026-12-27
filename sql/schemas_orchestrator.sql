@@ -21,6 +21,11 @@ CREATE TABLE scraper.store (
     place_id    text PRIMARY KEY,                    -- Colruyt place ID, e.g. '605'
     name        text NOT NULL,                       -- e.g. 'Heverlee'
     enabled     boolean NOT NULL DEFAULT true,       -- false: none of its schedules run
+    street      text NOT NULL,                       -- with house number, e.g. 'Groenveldstraat 71'
+    postal_code text NOT NULL,
+    city        text NOT NULL,
+    latitude    double precision NOT NULL,
+    longitude   double precision NOT NULL,
     notes       text,
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
@@ -71,9 +76,9 @@ CREATE INDEX execution_queue_idx ON scraper.execution (queued_at, id) WHERE stat
 CREATE UNIQUE INDEX execution_schedule_active_idx ON scraper.execution (schedule_id) WHERE status IN ('queued', 'running');
 
 -- Current stores and their daily schedules (08:00 Brussels time).
-INSERT INTO scraper.store (place_id, name) VALUES
-    ('605',  'Heverlee'),
-    ('3294', 'Genk');
+INSERT INTO scraper.store (place_id, name, street, postal_code, city, latitude, longitude) VALUES
+    ('605',  'Heverlee', 'Groenveldstraat 71', '3001', 'Heverlee', 50.87156, 4.684463),
+    ('3294', 'Genk',     'Hasseltweg 214', '3600', 'Genk', 50.960433, 5.45238);
 
 INSERT INTO scraper.schedule (place_id, cron) VALUES
     ('605',  '0 8 * * *'),
