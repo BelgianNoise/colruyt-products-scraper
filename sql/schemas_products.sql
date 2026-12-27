@@ -6,7 +6,16 @@
 -- Run as colruyt_data_database_owner on the colruyt_data database, after
 -- schemas_orchestrator.sql (the store table lives there).
 
+CREATE EXTENSION pg_trgm SCHEMA public;
+CREATE EXTENSION unaccent SCHEMA public;
+
 CREATE SCHEMA products;
+
+-- Text the way it is searched: lowercase, without accents and apostrophes
+-- ("CÔTE D'OR" becomes "cote dor"). Used for the products and for what is typed.
+CREATE FUNCTION products.searchable(value text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+RETURN lower(public.unaccent('public.unaccent', translate(value, '''’', '')));
 
 -- Product data is the same in every store, so there is one row per product.
 -- Updated at most once a day, by the first store scraped that day.
@@ -40,7 +49,10 @@ CREATE TABLE products.product (
     top_category_name                   text NOT NULL,
     first_seen_at                       timestamptz NOT NULL,
     last_scraped_at                     timestamptz NOT NULL,   -- scrape this row was last updated from
-    last_scraped_place_id               text NOT NULL REFERENCES scraper.store
+    last_scraped_place_id               text NOT NULL REFERENCES scraper.store,
+    search_text                         text NOT NULL GENERATED ALWAYS AS (  -- with the first part of the category, so "wijn" finds every wine
+        products.searchable(brand || ' ' || name || ' ' || content || ' ' || split_part(top_category_name, '/', 1))
+    ) STORED
 );
 
 -- The price of a product in a store at one scrape. A product the store doesn't
