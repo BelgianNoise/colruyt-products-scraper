@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/jobs/scraper"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
+	util "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store/util"
 )
 
 type RawPromotions struct {
@@ -24,10 +26,28 @@ type CleanPromotions struct {
 }
 
 type PromotionsETL struct {
-	DB *database.OrchestratorDB
+	DB       *database.OrchestratorDB
+	Products RawProducts
+	Scraper  *scraper.Scraper
 }
 
 func (e *PromotionsETL) Name() string { return "promotions" }
+
+func (e *PromotionsETL) Extract(_ context.Context) (RawPromotions, error) {
+	promotions, err := e.Scraper.GetAllPromotions(e.Products.Products)
+	if err != nil {
+		return RawPromotions{}, fmt.Errorf("scrape: %w", err)
+	}
+	if err := util.SavePromotionsToFileStore(e.Products.PlaceID, promotions); err != nil {
+		return RawPromotions{}, fmt.Errorf("save promotions: %w", err)
+	}
+	return RawPromotions{
+		PlaceID:    e.Products.PlaceID,
+		ScrapedAt:  e.Products.ScrapedAt,
+		Products:   e.Products.Products,
+		Promotions: promotions,
+	}, nil
+}
 
 type promotionKey struct {
 	id        string
@@ -68,6 +88,10 @@ func (e *PromotionsETL) Transform(raw RawPromotions) (CleanPromotions, error) {
 }
 
 func (e *PromotionsETL) Load(ctx context.Context, data CleanPromotions) error {
+	if e.DB == nil {
+		fmt.Println("Not saving promotions: no database configured")
+		return nil
+	}
 	return e.DB.InLoadTransaction(ctx, func(tx *database.LoadTx) error {
 		fmt.Printf("Saving %d promotions\n", len(data.Promotions))
 		for _, promotion := range data.Promotions {

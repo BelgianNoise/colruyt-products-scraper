@@ -7,12 +7,16 @@ import (
 	"time"
 
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/jobs/scraper"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
+	shared "github.com/BelgianNoise/colruyt-products-scraper/internal/shared"
+	util "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store/util"
 )
 
 type RawProducts struct {
 	PlaceID   string
 	ScrapedAt time.Time
+	DumpName  string
 	Products  []models.Product
 }
 
@@ -22,10 +26,26 @@ type CleanProducts struct {
 }
 
 type ProductsETL struct {
-	DB *database.OrchestratorDB
+	DB      *database.OrchestratorDB
+	PlaceID string
+	Scraper *scraper.Scraper
 }
 
 func (e *ProductsETL) Name() string { return "products" }
+
+func (e *ProductsETL) Extract(_ context.Context) (RawProducts, error) {
+	e.Scraper.LoadCookies()
+	products, err := e.Scraper.GetAllProducts()
+	if err != nil {
+		return RawProducts{}, fmt.Errorf("scrape: %w", err)
+	}
+	scrapedAt := time.Now().UTC().Truncate(time.Second)
+	dumpName := shared.GenerateProductsFileName(scrapedAt)
+	if err := util.SaveProductsToFileStore(e.PlaceID, products, dumpName); err != nil {
+		return RawProducts{}, fmt.Errorf("save dump: %w", err)
+	}
+	return RawProducts{PlaceID: e.PlaceID, ScrapedAt: scrapedAt, DumpName: dumpName, Products: products}, nil
+}
 
 func (e *ProductsETL) Transform(raw RawProducts) (CleanProducts, error) {
 	var clean CleanProducts
@@ -52,6 +72,10 @@ func (e *ProductsETL) Transform(raw RawProducts) (CleanProducts, error) {
 func (e *ProductsETL) Load(ctx context.Context, data CleanProducts) error {
 	if len(data.Products) == 0 {
 		return errors.New("no products")
+	}
+	if e.DB == nil {
+		fmt.Println("Not saving products: no database configured")
+		return nil
 	}
 	return e.DB.InLoadTransaction(ctx, func(tx *database.LoadTx) error {
 		fmt.Printf("Saving %d products and %d prices\n", len(data.Products), len(data.Prices))

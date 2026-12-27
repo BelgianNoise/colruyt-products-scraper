@@ -2,6 +2,7 @@ package etl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -29,6 +30,11 @@ type StepError struct {
 
 func (e *StepError) Error() string { return fmt.Sprintf("%s %s: %v", e.Step, e.ETL, e.Err) }
 func (e *StepError) Unwrap() error { return e.Err }
+
+func ExtractFailed(err error) bool {
+	var stepErr *StepError
+	return errors.As(err, &stepErr) && stepErr.Step == StepExtract
+}
 
 func Run[Raw, Clean any](ctx context.Context, job ETL[Raw, Clean]) (raw Raw, clean Clean, err error) {
 	raw, err = runStep(job.Name(), StepExtract, func() (Raw, error) {

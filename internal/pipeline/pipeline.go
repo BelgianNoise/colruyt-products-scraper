@@ -2,16 +2,19 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
 
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/etl"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/jobs/comparer"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/jobs/inserter"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/jobs/pp"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/jobs/scraper"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
+	util "github.com/BelgianNoise/colruyt-products-scraper/internal/shared/file-store/util"
 )
 
 type Step struct {
@@ -39,7 +42,11 @@ var Modes = map[models.Mode][]Step{
 	},
 }
 
-type jobFunc func(placeID string) (models.RunStats, error)
+// errNotLoaded fails the scraper job, but not the jobs after it: those read the
+// saved files, not the new database.
+var errNotLoaded = errors.New("scraped and saved, but not loaded into the database")
+
+type jobFunc func(ctx context.Context, db *database.OrchestratorDB, placeID string) (models.RunStats, error)
 
 var jobs = map[models.Job]jobFunc{
 	models.JobScraper:  runScraper,
@@ -64,19 +71,19 @@ func Execute(ctx context.Context, db *database.OrchestratorDB, executionID int64
 	}
 
 	fmt.Printf("==========      Execution %d: %s for place %s      ==========\n", executionID, mode, placeID)
-	succeeded := map[models.Job]bool{}
+	hasOutput := map[models.Job]bool{}
 	var problems []string
 	for _, step := range steps {
-		if missing := failedDependency(step, succeeded); missing != "" {
+		if missing := failedDependency(step, hasOutput); missing != "" {
 			fmt.Printf("==========      Skipping %s (%s did not succeed)      ==========\n", step.Job, missing)
 			problems = append(problems, fmt.Sprintf("%s: skipped (%s did not succeed)", step.Job, missing))
 			continue
 		}
-		if err := RunJob(ctx, db, execID, placeID, step.Job); err != nil {
+		err := RunJob(ctx, db, execID, placeID, step.Job)
+		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: %v", step.Job, err))
-			continue
 		}
-		succeeded[step.Job] = true
+		hasOutput[step.Job] = err == nil || errors.Is(err, errNotLoaded)
 	}
 
 	if len(problems) > 0 {
@@ -85,9 +92,9 @@ func Execute(ctx context.Context, db *database.OrchestratorDB, executionID int64
 	return nil
 }
 
-func failedDependency(step Step, succeeded map[models.Job]bool) models.Job {
+func failedDependency(step Step, hasOutput map[models.Job]bool) models.Job {
 	for _, dep := range step.After {
-		if !succeeded[dep] {
+		if !hasOutput[dep] {
 			return dep
 		}
 	}
@@ -101,7 +108,7 @@ func RunJob(ctx context.Context, db *database.OrchestratorDB, executionID *int64
 	}
 	rec := recorder{db}
 	runID := rec.startRun(ctx, executionID, placeID, job)
-	stats, err := safeRun(fn, placeID)
+	stats, err := safeRun(ctx, fn, db, placeID)
 	if err != nil {
 		fmt.Printf("==========      %s failed: %v      ==========\n", job, err)
 		rec.finishRun(ctx, runID, models.StatusFailed, err.Error(), stats)
@@ -135,35 +142,51 @@ func (r recorder) finishRun(ctx context.Context, runID int64, status models.Stat
 	}
 }
 
-func safeRun(fn jobFunc, placeID string) (stats models.RunStats, err error) {
+func safeRun(ctx context.Context, fn jobFunc, db *database.OrchestratorDB, placeID string) (stats models.RunStats, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Printf("panic: %v\n%s", r, debug.Stack())
 			err = fmt.Errorf("panic: %v", r)
 		}
 	}()
-	return fn(placeID)
+	return fn(ctx, db, placeID)
 }
 
-func runScraper(placeID string) (models.RunStats, error) {
-	result, err := scraper.New(placeID, scraper.ConfigFromEnv()).Scrape()
+func runScraper(ctx context.Context, db *database.OrchestratorDB, placeID string) (models.RunStats, error) {
+	s := scraper.New(placeID, scraper.ConfigFromEnv())
 
-	s := result.Stats
-	stats := models.RunStats{
-		Products:       int64Ptr(int64(result.Products)),
-		Promotions:     int64Ptr(int64(result.Promotions)),
-		Requests:       &s.Requests,
-		FailedRequests: &s.FailedRequests,
-		CookieReloads:  &s.CookieReloads,
-		BandwidthBytes: &s.BandwidthBytes,
+	products, _, productsErr := etl.Run(ctx, &etl.ProductsETL{DB: db, PlaceID: placeID, Scraper: s})
+	if etl.ExtractFailed(productsErr) {
+		return scraperStats(s, products, etl.RawPromotions{}), productsErr
 	}
-	if result.StorageKey != "" {
-		stats.OutputKey = &result.StorageKey
+
+	promotions, _, promotionsErr := etl.Run(ctx, &etl.PromotionsETL{DB: db, Products: products, Scraper: s})
+	stats := scraperStats(s, products, promotions)
+	err := errors.Join(productsErr, promotionsErr)
+	if err != nil && !etl.ExtractFailed(promotionsErr) {
+		err = fmt.Errorf("%w: %w", errNotLoaded, err)
 	}
 	return stats, err
 }
 
-func runComparer(placeID string) (models.RunStats, error) {
+func scraperStats(s *scraper.Scraper, products etl.RawProducts, promotions etl.RawPromotions) models.RunStats {
+	requests := s.Stats()
+	stats := models.RunStats{
+		Products:       int64Ptr(int64(len(products.Products))),
+		Promotions:     int64Ptr(int64(len(promotions.Promotions))),
+		Requests:       &requests.Requests,
+		FailedRequests: &requests.FailedRequests,
+		CookieReloads:  &requests.CookieReloads,
+		BandwidthBytes: &requests.BandwidthBytes,
+	}
+	if products.DumpName != "" {
+		key := util.StoreKey(util.ProductsFolder, products.PlaceID, products.DumpName)
+		stats.OutputKey = &key
+	}
+	return stats
+}
+
+func runComparer(_ context.Context, _ *database.OrchestratorDB, placeID string) (models.RunStats, error) {
 	fmt.Printf("==========      Comparing      ============\n")
 	file, err := comparer.CompareTodayToPrevious(placeID)
 	if err != nil {
@@ -173,11 +196,11 @@ func runComparer(placeID string) (models.RunStats, error) {
 	return models.RunStats{OutputKey: &file}, nil
 }
 
-func runInserter(placeID string) (models.RunStats, error) {
+func runInserter(_ context.Context, _ *database.OrchestratorDB, placeID string) (models.RunStats, error) {
 	return models.RunStats{}, inserter.InsertLatestData(placeID)
 }
 
-func runPP(placeID string) (models.RunStats, error) {
+func runPP(_ context.Context, _ *database.OrchestratorDB, placeID string) (models.RunStats, error) {
 	pp.Run(placeID)
 	return models.RunStats{}, nil
 }
