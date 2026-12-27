@@ -163,6 +163,9 @@ func runScraper(ctx context.Context, db *database.OrchestratorDB, placeID string
 	promotions, _, promotionsErr := etl.Run(ctx, &etl.PromotionsETL{DB: db, Products: products, Scraper: s})
 	stats := scraperStats(s, products, promotions)
 	err := errors.Join(productsErr, promotionsErr)
+	if err == nil && db != nil {
+		err = db.RefreshBestPrices(ctx, placeID)
+	}
 	if err != nil && !etl.ExtractFailed(promotionsErr) {
 		err = fmt.Errorf("%w: %w", errNotLoaded, err)
 	}
