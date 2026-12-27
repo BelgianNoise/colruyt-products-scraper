@@ -9,6 +9,8 @@
 --   WHERE place_id = '605' AND percent_below_average > 5
 --   ORDER BY percent_below_average DESC;
 --
+-- The newest deals first: ORDER BY deal_since DESC NULLS LAST, percent_below_average DESC
+--
 -- Run as colruyt_data_database_owner on the colruyt_data database, after
 -- schemas_products.sql.
 
@@ -30,6 +32,7 @@ CREATE TABLE products.best_price (
     valid_until             date,                   -- last day of the promotion; null: no end date
     percent_below_average   numeric NOT NULL,       -- negative: more expensive than the average
     calculated_at           timestamptz NOT NULL,
+    deal_since              timestamptz,            -- scrape that made it a deal, or a deal at least 5% cheaper; null: no deal, or unknown
     PRIMARY KEY (place_id, product_id)
 );
 
@@ -56,7 +59,6 @@ BEGIN
       AND scraped_at > latest_scrape - interval '30 days'
     GROUP BY product_id;
 
-    DELETE FROM products.best_price WHERE place_id = store_place_id;
     WITH base_price AS (
         SELECT product_id, basic_price AS price, NULL::numeric AS min_quantity, NULL AS unit
         FROM products.price
@@ -96,11 +98,29 @@ BEGIN
         ORDER BY product_id, price, min_quantity NULLS FIRST
     )
     INSERT INTO products.best_price (place_id, product_id, best_price, min_quantity, unit, valid_until,
-                                     percent_below_average, calculated_at)
+                                     percent_below_average, calculated_at, deal_since)
     SELECT store_place_id, l.product_id, round(l.price, 3), trim_scale(l.min_quantity), l.unit, l.valid_until,
-           round((1 - l.price / a.average_30_days) * 100, 1), now()
+           p.percent_below_average, now(), CASE WHEN p.percent_below_average > 5 THEN latest_scrape END
     FROM lowest_price l
-    JOIN products.average_price a ON a.place_id = store_place_id AND a.product_id = l.product_id;
+    JOIN products.average_price a ON a.place_id = store_place_id AND a.product_id = l.product_id
+    CROSS JOIN LATERAL (SELECT round((1 - l.price / a.average_30_days) * 100, 1) AS percent_below_average) p
+    ON CONFLICT (place_id, product_id) DO UPDATE SET
+        best_price            = EXCLUDED.best_price,
+        min_quantity          = EXCLUDED.min_quantity,
+        unit                  = EXCLUDED.unit,
+        valid_until           = EXCLUDED.valid_until,
+        percent_below_average = EXCLUDED.percent_below_average,
+        calculated_at         = EXCLUDED.calculated_at,
+        deal_since            = CASE
+            WHEN EXCLUDED.percent_below_average <= 5 THEN NULL
+            WHEN EXCLUDED.best_price <= best_price.best_price * 0.95 THEN EXCLUDED.deal_since
+            WHEN EXCLUDED.best_price < best_price.best_price
+                 AND best_price.percent_below_average <= 5 THEN EXCLUDED.deal_since
+            ELSE best_price.deal_since
+        END;
+
+    -- no longer sold in this store
+    DELETE FROM products.best_price WHERE place_id = store_place_id AND calculated_at < now();
 END;
 $$;
 
