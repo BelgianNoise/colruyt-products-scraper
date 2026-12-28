@@ -80,6 +80,7 @@ BEGIN
         JOIN products.promotion_benefit benefit ON benefit.promotion_id = link.promotion_id
         WHERE link.place_id = store_place_id AND link.last_seen_at = latest_scrape
           AND benefit.discount_percentage > 0
+          AND benefit.discount_percentage < 100  -- sometimes listed by Colruyt, would make the product free
     ),
     possible_price AS (
         SELECT product_id, price, min_quantity, unit, NULL::date AS valid_until
