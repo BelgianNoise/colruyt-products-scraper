@@ -12,8 +12,9 @@ GRANT USAGE ON SCHEMA site TO colruyt_data_reader;
 
 -- How the site shows a store. No row: the default of every column.
 CREATE TABLE site.store_settings (
-    place_id    text PRIMARY KEY REFERENCES scraper.store ON DELETE CASCADE,
-    show_on_map boolean NOT NULL DEFAULT false      -- true: large pin with its name, false: small dot
+    place_id     text PRIMARY KEY REFERENCES scraper.store ON DELETE CASCADE,
+    show_on_map  boolean NOT NULL DEFAULT false,    -- true: large pin with its name, false: small dot
+    display_name text                               -- null: the name in scraper.store
 );
 REVOKE ALL ON site.store_settings FROM colruyt_data_writer;
 GRANT SELECT ON site.store_settings TO colruyt_data_reader;
