@@ -122,11 +122,15 @@ BEGIN
 
     -- no longer sold in this store
     DELETE FROM products.best_price WHERE place_id = store_place_id AND calculated_at < now();
+
+    -- Without this, queries are very slow right after the first load of a new store: Postgres
+    -- doesn't know yet that it has thousands of products.
+    ANALYZE products.average_price, products.best_price;
 END;
 $$;
 
 GRANT SELECT ON products.average_price, products.best_price TO colruyt_data_reader;
-GRANT SELECT, INSERT, UPDATE, DELETE ON products.average_price, products.best_price TO colruyt_data_writer;
+GRANT SELECT, INSERT, UPDATE, DELETE, MAINTAIN ON products.average_price, products.best_price TO colruyt_data_writer;  -- MAINTAIN: for ANALYZE
 
 -- Postgres lets everyone run a new function by default.
 REVOKE EXECUTE ON FUNCTION products.refresh_best_prices(text) FROM PUBLIC;
