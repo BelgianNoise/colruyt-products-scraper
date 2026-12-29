@@ -26,3 +26,10 @@ func ParseFloat64OrNilIfEmpty(s string) (*float64, error) {
 	}
 	return &v, nil
 }
+
+func IntOrNilIfZero(i int) *int {
+	if i == 0 {
+		return nil
+	}
+	return &i
+}
