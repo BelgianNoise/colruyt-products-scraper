@@ -86,6 +86,7 @@ type CleanPrice struct {
 	MeasurementUnit       string    `db:"measurement_unit"`
 	MeasurementUnitPrice  *float64  `db:"measurement_unit_price"`
 	RecommendedQuantity   *float64  `db:"recommended_quantity"`
+	WalkRouteNumber       *int      `db:"walk_route_number"`
 }
 
 func NewCleanPrice(p Product, placeID string, scrapedAt time.Time) (CleanPrice, error) {
@@ -108,5 +109,6 @@ func NewCleanPrice(p Product, placeID string, scrapedAt time.Time) (CleanPrice, 
 		MeasurementUnit:       p.Price.MeasurementUnit,
 		MeasurementUnitPrice:  numbers.Float32ToExactFloat64OrNilIfZero(p.Price.MeasurementUnitPrice),
 		RecommendedQuantity:   recommended,
+		WalkRouteNumber:       numbers.IntOrNilIfZero(p.WalkRouteSequenceNumber),
 	}, nil
 }

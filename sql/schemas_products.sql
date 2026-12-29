@@ -68,6 +68,7 @@ CREATE TABLE products.price (
     measurement_unit            text NOT NULL,      -- K, L, S (piece), D (dose), M
     measurement_unit_price      numeric,            -- null: unknown (non-food before 22 November 2023)
     recommended_quantity        numeric,
+    walk_route_number           integer,            -- place on the route along the shelves; only comparable within one scrape of one store. null: unknown
     PRIMARY KEY (product_id, place_id, scraped_at)  -- also serves the price history of a product
 );
 CREATE INDEX price_place_scraped_idx ON products.price (place_id, scraped_at);
