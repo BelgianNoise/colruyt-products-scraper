@@ -58,6 +58,7 @@ type Execution struct {
 
 type ExecutionStats struct {
 	Products       *int64  `db:"products"`
+	Prices         *int64  `db:"prices"` // products the store sells
 	Promotions     *int64  `db:"promotions"`
 	Requests       *int64  `db:"requests"`
 	FailedRequests *int64  `db:"failed_requests"`

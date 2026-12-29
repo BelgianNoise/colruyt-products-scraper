@@ -22,14 +22,14 @@ func Run(ctx context.Context, db *database.OrchestratorDB, placeID string) (stat
 	}()
 	s := scraper.New(placeID, scraper.ConfigFromEnv())
 
-	products, _, productsErr := etl.Run(ctx, &etl.ProductsETL{DB: db, PlaceID: placeID, Scraper: s})
+	products, cleanProducts, productsErr := etl.Run(ctx, &etl.ProductsETL{DB: db, PlaceID: placeID, Scraper: s})
 	if etl.ExtractFailed(productsErr) {
-		return executionStats(s, products, etl.RawPromotions{}), productsErr
+		return executionStats(s, products, cleanProducts, etl.RawPromotions{}), productsErr
 	}
 
 	// also when the products could not be loaded, so the promotions are saved to storage
 	promotions, _, promotionsErr := etl.Run(ctx, &etl.PromotionsETL{DB: db, Products: products, Scraper: s})
-	stats = executionStats(s, products, promotions)
+	stats = executionStats(s, products, cleanProducts, promotions)
 	if err := errors.Join(productsErr, promotionsErr); err != nil {
 		return stats, err
 	}
@@ -40,10 +40,11 @@ func Run(ctx context.Context, db *database.OrchestratorDB, placeID string) (stat
 	return stats, db.RefreshBestPrices(ctx, placeID)
 }
 
-func executionStats(s *scraper.Scraper, products etl.RawProducts, promotions etl.RawPromotions) models.ExecutionStats {
+func executionStats(s *scraper.Scraper, products etl.RawProducts, cleanProducts etl.CleanProducts, promotions etl.RawPromotions) models.ExecutionStats {
 	requests := s.Stats()
 	stats := models.ExecutionStats{
 		Products:       int64Ptr(int64(len(products.Products))),
+		Prices:         int64Ptr(int64(len(cleanProducts.Prices))),
 		Promotions:     int64Ptr(int64(len(promotions.Promotions))),
 		Requests:       &requests.Requests,
 		FailedRequests: &requests.FailedRequests,

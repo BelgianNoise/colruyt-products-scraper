@@ -62,6 +62,7 @@ CREATE TABLE scraper.execution (
     error           text,
     -- statistics (null until the scrape is finished)
     products        integer,
+    prices          integer,                         -- products the store sells
     promotions      integer,
     requests        integer,
     failed_requests integer,
