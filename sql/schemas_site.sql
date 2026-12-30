@@ -35,7 +35,8 @@ SELECT place_id, true FROM scraper.store WHERE enabled;
 CREATE TABLE site.user (
     id                        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     external_auth_provider_id text NOT NULL UNIQUE,     -- the ID of the user at Clerk
-    selected_place_id         text REFERENCES scraper.store ON DELETE SET NULL
+    selected_place_id         text REFERENCES scraper.store ON DELETE SET NULL,
+    created_at                timestamptz NOT NULL DEFAULT now()
 );
 
 -- The favourite products of a user.
