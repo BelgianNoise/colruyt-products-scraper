@@ -4,10 +4,12 @@ CREATE ROLE colruyt_data_database_owner LOGIN PASSWORD '<own strong password>';
 CREATE DATABASE colruyt_data OWNER colruyt_data_database_owner;
 REVOKE CONNECT ON DATABASE colruyt_data FROM PUBLIC;
 
--- 2. Reader (read only) and writer (read + change data, no schema changes).
+-- 2. Reader (read only), writer (read + change data, no schema changes) and the site
+--    (its access is in schemas_site.sql).
 CREATE ROLE colruyt_data_reader LOGIN PASSWORD '<own strong password>';
 CREATE ROLE colruyt_data_writer LOGIN PASSWORD '<own strong password>';
-GRANT CONNECT ON DATABASE colruyt_data TO colruyt_data_reader, colruyt_data_writer;
+CREATE ROLE colruyt_data_site LOGIN PASSWORD '<own strong password>';
+GRANT CONNECT ON DATABASE colruyt_data TO colruyt_data_reader, colruyt_data_writer, colruyt_data_site;
 
 -- 3. Connect to the colruyt_data database (still as postgres) for the rest.
 --    Default privileges: everything the owner creates from now on gets these grants.

@@ -1,7 +1,7 @@
 -- Settings and user data of the site (colruyt-price-history).
 --
--- Run as colruyt_data_database_owner on the colruyt_data database, after
--- schemas_orchestrator.sql.
+-- Run as colruyt_data_database_owner on the colruyt_data database, after the other
+-- schema files.
 
 CREATE SCHEMA site;
 
@@ -9,6 +9,14 @@ CREATE SCHEMA site;
 -- schema and table. Without USAGE on the schema it can't reach any table in it, now or later.
 REVOKE ALL ON SCHEMA site FROM colruyt_data_writer;
 GRANT USAGE ON SCHEMA site TO colruyt_data_reader;
+
+-- The site reads everything, and only changes its own schema.
+GRANT USAGE ON SCHEMA products, scraper, site TO colruyt_data_site;
+GRANT SELECT ON ALL TABLES IN SCHEMA products, scraper TO colruyt_data_site;
+ALTER DEFAULT PRIVILEGES IN SCHEMA products, scraper
+    GRANT SELECT ON TABLES TO colruyt_data_site;
+ALTER DEFAULT PRIVILEGES IN SCHEMA site
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO colruyt_data_site;
 
 -- How the site shows a store. No row: the default of every column.
 CREATE TABLE site.store_settings (
