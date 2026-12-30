@@ -10,13 +10,17 @@ CREATE SCHEMA site;
 REVOKE ALL ON SCHEMA site FROM colruyt_data_writer;
 GRANT USAGE ON SCHEMA site TO colruyt_data_reader;
 
--- The site reads everything, and only changes its own schema.
+-- The site reads everything, and changes its own schema.
 GRANT USAGE ON SCHEMA products, scraper, site TO colruyt_data_site;
 GRANT SELECT ON ALL TABLES IN SCHEMA products, scraper TO colruyt_data_site;
 ALTER DEFAULT PRIVILEGES IN SCHEMA products, scraper
     GRANT SELECT ON TABLES TO colruyt_data_site;
 ALTER DEFAULT PRIVILEGES IN SCHEMA site
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO colruyt_data_site;
+
+-- For its admin section: switch a store on or off and start an execution by hand.
+GRANT UPDATE (enabled) ON scraper.store TO colruyt_data_site;
+GRANT INSERT (place_id, trigger, status, started_at) ON scraper.execution TO colruyt_data_site;
 
 -- How the site shows a store. No row: the default of every column.
 CREATE TABLE site.store_settings (
