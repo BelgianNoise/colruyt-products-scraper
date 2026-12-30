@@ -37,3 +37,11 @@ CREATE TABLE site.user (
     external_auth_provider_id text NOT NULL UNIQUE,     -- the ID of the user at Clerk
     selected_place_id         text REFERENCES scraper.store ON DELETE SET NULL
 );
+
+-- The favourite products of a user.
+CREATE TABLE site.favourite (
+    user_id    bigint NOT NULL REFERENCES site.user ON DELETE CASCADE,
+    product_id text NOT NULL REFERENCES products.product,
+    added_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, product_id)
+);
