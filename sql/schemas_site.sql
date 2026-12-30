@@ -18,8 +18,11 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA products, scraper
 ALTER DEFAULT PRIVILEGES IN SCHEMA site
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO colruyt_data_site;
 
--- For its admin section: switch a store on or off and start an execution by hand.
-GRANT UPDATE (enabled) ON scraper.store TO colruyt_data_site;
+-- For its admin section: change stores and schedules, and start an execution by hand.
+GRANT UPDATE (name, enabled, street, postal_code, city, latitude, longitude, notes)
+    ON scraper.store TO colruyt_data_site;
+GRANT INSERT (place_id, cron, timezone, enabled), UPDATE (cron, timezone, enabled), DELETE
+    ON scraper.schedule TO colruyt_data_site;
 GRANT INSERT (place_id, trigger, status, started_at) ON scraper.execution TO colruyt_data_site;
 
 -- How the site shows a store. No row: the default of every column.
