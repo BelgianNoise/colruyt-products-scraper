@@ -30,3 +30,10 @@ GRANT SELECT ON site.store_settings TO colruyt_data_reader;
 -- The stores that are scraped now.
 INSERT INTO site.store_settings (place_id, show_on_map)
 SELECT place_id, true FROM scraper.store WHERE enabled;
+
+-- A user who has logged in. Created when the first thing about them is saved.
+CREATE TABLE site.user (
+    id                        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    external_auth_provider_id text NOT NULL UNIQUE,     -- the ID of the user at Clerk
+    selected_place_id         text REFERENCES scraper.store ON DELETE SET NULL
+);
