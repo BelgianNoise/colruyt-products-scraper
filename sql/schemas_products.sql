@@ -111,8 +111,8 @@ CREATE INDEX promotion_product_product_idx ON products.promotion_product (produc
 -- One row per product photo that is saved in the bucket (cps process-images).
 CREATE TABLE products.image (
     source_url                  text PRIMARY KEY,       -- product.square_image; another photo has another URL
-    original_key                text NOT NULL,          -- 'images/original/3942453.jpg'
-    cutout_key                  text NOT NULL,          -- 'images/cutout/3942453.webp', without the white background
+    original_key                text,                   -- 'images/original/3942453.jpg'; null: the photo no longer exists
+    cutout_key                  text,                   -- 'images/cutout/3942453.webp', without the white background
     processed_at                timestamptz NOT NULL DEFAULT now()
 );
 
