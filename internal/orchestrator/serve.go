@@ -15,6 +15,8 @@ type Config struct {
 	MaxParallel      int           // executions running at the same time
 	ExecutionTimeout time.Duration // an execution is killed after this
 	Binary           string        // path of this binary, started for each execution
+	ImageJobEnabled  bool
+	ImageJobCron     string // 5-field cron expression, in Belgian time
 }
 
 func Serve(ctx context.Context, db *database.OrchestratorDB, cfg Config) error {
@@ -27,6 +29,14 @@ func Serve(ctx context.Context, db *database.OrchestratorDB, cfg Config) error {
 	}
 	if n > 0 {
 		fmt.Printf("[orchestrator] marked %d interrupted execution(s) as failed\n", n)
+	}
+
+	if cfg.ImageJobEnabled {
+		stop, err := startImageJob(ctx, db, cfg.ImageJobCron)
+		if err != nil {
+			return err
+		}
+		defer stop()
 	}
 
 	executor := NewExecutor(db, cfg.Binary, cfg.MaxParallel, cfg.ExecutionTimeout)

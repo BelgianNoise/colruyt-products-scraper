@@ -15,9 +15,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/cps ./cmd/cps
 FROM debian:trixie-slim
 
 # chromium: the scraper loads Colruyt's cookies with a headless browser (go-rod
-# finds it on the PATH). curl: for the container healthcheck.
+# finds it on the PATH). imagemagick: cuts out the product photos. curl: for the
+# container healthcheck.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium ca-certificates curl fonts-liberation \
+ && apt-get install -y --no-install-recommends chromium ca-certificates curl fonts-liberation imagemagick \
  && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /usr/sbin/nologin app

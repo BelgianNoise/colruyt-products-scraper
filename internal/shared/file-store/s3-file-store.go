@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/BelgianNoise/colruyt-products-scraper/internal/env"
 	"io"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/env"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -126,11 +127,20 @@ func unsignedAcceptEncoding(stack *middleware.Stack) error {
 }
 
 func (f *S3FileStore) Put(key string, data []byte, contentType string) error {
-	_, err := f.client.PutObject(context.Background(), &s3.PutObjectInput{
-		Bucket:      aws.String(f.bucket),
-		Key:         aws.String(key),
-		Body:        bytes.NewReader(data),
-		ContentType: aws.String(contentType),
+	return f.put(context.Background(), key, data, contentType, nil)
+}
+
+func (f *S3FileStore) PutImmutable(ctx context.Context, key string, data []byte, contentType string) error {
+	return f.put(ctx, key, data, contentType, aws.String("public, max-age=31536000, immutable"))
+}
+
+func (f *S3FileStore) put(ctx context.Context, key string, data []byte, contentType string, cacheControl *string) error {
+	_, err := f.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:       aws.String(f.bucket),
+		Key:          aws.String(key),
+		Body:         bytes.NewReader(data),
+		ContentType:  aws.String(contentType),
+		CacheControl: cacheControl,
 	})
 	if err != nil {
 		return fmt.Errorf("put %q: %w", key, err)

@@ -108,6 +108,14 @@ CREATE TABLE products.promotion_product (
 );
 CREATE INDEX promotion_product_product_idx ON products.promotion_product (product_id, place_id);
 
+-- One row per product photo that is saved in the bucket (cps process-images).
+CREATE TABLE products.image (
+    source_url                  text PRIMARY KEY,       -- product.square_image; another photo has another URL
+    original_key                text NOT NULL,          -- 'images/original/3942453.jpg'
+    cutout_key                  text NOT NULL,          -- 'images/cutout/3942453.webp', without the white background
+    processed_at                timestamptz NOT NULL DEFAULT now()
+);
+
 GRANT USAGE ON SCHEMA products TO colruyt_data_reader, colruyt_data_writer;
 GRANT SELECT ON ALL TABLES IN SCHEMA products TO colruyt_data_reader;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA products TO colruyt_data_writer;

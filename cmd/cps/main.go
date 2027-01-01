@@ -2,6 +2,7 @@
 //
 //	cps scrape  -place-id 605   scrape one store to storage and the database
 //	cps execute -execution-id 42
+//	cps process-images           save new product photos and their cutouts
 //	cps serve                    run the orchestrator (scheduler + HTTP server)
 //
 // With ORCHESTRATOR_DB_CONNECTION_STRING set, every scrape is recorded as an
@@ -22,6 +23,7 @@ import (
 	_ "time/tzdata" // embedded timezones: schedules work without tzdata in the image
 
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/database"
+	"github.com/BelgianNoise/colruyt-products-scraper/internal/jobs/images"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/models"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/orchestrator"
 	"github.com/BelgianNoise/colruyt-products-scraper/internal/pipeline"
@@ -37,9 +39,12 @@ Commands:
   scrape  -place-id <id>   scrape one store to storage and the database
   execute -execution-id <id>
           run a recorded execution (created by the orchestrator)
+  process-images
+          save the product photos that are not in the bucket yet, with a cutout
   serve   run the orchestrator: triggers the schedules and serves HTTP
           env: LISTEN_ADDR (:8080), MAX_PARALLEL_EXECUTIONS (2),
-          EXECUTION_TIMEOUT (1h); needs ` + env.OrchestratorDB + `
+          EXECUTION_TIMEOUT (1h), IMAGE_PROCESSING_JOB_ENABLED (true),
+          IMAGE_PROCESSING_JOB_CRON (0 0 * * *); needs ` + env.OrchestratorDB + `
 `
 
 func main() {
@@ -54,6 +59,8 @@ func main() {
 		scrape(args)
 	case "execute":
 		execute(args)
+	case "process-images":
+		processImages()
 	case "serve":
 		serve()
 	case "-h", "-help", "--help", "help":
@@ -135,6 +142,21 @@ func run(ctx context.Context, db *database.OrchestratorDB, execution models.Exec
 	fmt.Println("==========      Execution done      ==========")
 }
 
+func processImages() {
+	loadEnv()
+	initFileStore()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	db, err := database.OpenOrchestratorDB(ctx)
+	if err != nil {
+		fail(err)
+	}
+	defer db.Close()
+	if err := images.Run(ctx, db); err != nil {
+		fail(err)
+	}
+}
+
 func serve() {
 	loadEnv()
 	maxParallel, err := env.Int(env.MaxParallelExecutions, 2)
@@ -149,6 +171,11 @@ func serve() {
 		ListenAddr:       env.String(env.ListenAddr, ":8080"),
 		MaxParallel:      maxParallel,
 		ExecutionTimeout: timeout,
+		ImageJobEnabled:  env.String(env.ImageProcessingJobEnabled, "true") == "true",
+		ImageJobCron:     env.String(env.ImageProcessingJobCron, "0 0 * * *"),
+	}
+	if cfg.ImageJobEnabled {
+		initFileStore()
 	}
 	binary, err := os.Executable()
 	if err != nil {
