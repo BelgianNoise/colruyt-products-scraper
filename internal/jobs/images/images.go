@@ -4,6 +4,7 @@ package images
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,8 @@ const (
 )
 
 var assetNumber = regexp.MustCompile(`/asset-(\d+)\.jpg$`)
+
+var errNotFound = errors.New("status 404")
 
 func Run(ctx context.Context, db *database.OrchestratorDB) error {
 	urls, err := db.ListUnprocessedImages(ctx)
@@ -53,7 +56,7 @@ func Run(ctx context.Context, db *database.OrchestratorDB) error {
 		}
 		time.Sleep(pause)
 	}
-	fmt.Printf("Saved %d images, %d failed\n", len(urls)-failed, failed)
+	fmt.Printf("Processed %d images, %d failed\n", len(urls)-failed, failed)
 	return nil
 }
 
@@ -65,13 +68,14 @@ func process(ctx context.Context, db *database.OrchestratorDB, url string) error
 	if match == nil {
 		return fmt.Errorf("no asset number in the URL")
 	}
-	image := models.Image{
-		SourceURL:   url,
-		OriginalKey: util.ImageOriginalsFolder + "/" + match[1] + ".jpg",
-		CutoutKey:   util.ImageCutoutsFolder + "/" + match[1] + ".webp",
-	}
+	originalKey := util.ImageOriginalsFolder + "/" + match[1] + ".jpg"
+	cutoutKey := util.ImageCutoutsFolder + "/" + match[1] + ".webp"
 
 	original, err := download(ctx, url)
+	if errors.Is(err, errNotFound) {
+		fmt.Printf("Image %s no longer exists\n", url)
+		return db.InsertImage(ctx, models.Image{SourceURL: url}) // so it isn't tried again
+	}
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
@@ -80,13 +84,13 @@ func process(ctx context.Context, db *database.OrchestratorDB, url string) error
 		return fmt.Errorf("cut out: %w", err)
 	}
 	store := filestore.GetS3FileStore()
-	if err := store.PutImmutable(ctx, image.OriginalKey, original, "image/jpeg"); err != nil {
+	if err := store.PutImmutable(ctx, originalKey, original, "image/jpeg"); err != nil {
 		return err
 	}
-	if err := store.PutImmutable(ctx, image.CutoutKey, cutout, "image/webp"); err != nil {
+	if err := store.PutImmutable(ctx, cutoutKey, cutout, "image/webp"); err != nil {
 		return err
 	}
-	return db.InsertImage(ctx, image)
+	return db.InsertImage(ctx, models.Image{SourceURL: url, OriginalKey: &originalKey, CutoutKey: &cutoutKey})
 }
 
 func download(ctx context.Context, url string) ([]byte, error) {
@@ -99,6 +103,9 @@ func download(ctx context.Context, url string) ([]byte, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, errNotFound
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("status %d", res.StatusCode)
 	}
