@@ -52,6 +52,12 @@ Start an execution by hand:
 docker exec cps-orchestrator cps scrape -place-id 605
 ```
 
+With `IMAGE_PROCESSING_JOB_ENABLED=true`, the product photos that are not in the bucket yet are saved to `images/` every night at midnight (Belgian time): the original, and a cutout without the white background. Change the time with `IMAGE_PROCESSING_JOB_CRON`. By hand:
+
+```bash
+docker exec cps-orchestrator cps process-images
+```
+
 # Anti-Bot protections and how to beat them
 
 Disclaimer: I am no expert on anti bot protection.
