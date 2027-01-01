@@ -43,7 +43,7 @@ Commands:
           save the product photos that are not in the bucket yet, with a cutout
   serve   run the orchestrator: triggers the schedules and serves HTTP
           env: LISTEN_ADDR (:8080), MAX_PARALLEL_EXECUTIONS (2),
-          EXECUTION_TIMEOUT (1h), IMAGE_PROCESSING_JOB_ENABLED (true),
+          EXECUTION_TIMEOUT (1h), IMAGE_PROCESSING_JOB_ENABLED (false),
           IMAGE_PROCESSING_JOB_CRON (0 0 * * *); needs ` + env.OrchestratorDB + `
 `
 
@@ -171,7 +171,7 @@ func serve() {
 		ListenAddr:       env.String(env.ListenAddr, ":8080"),
 		MaxParallel:      maxParallel,
 		ExecutionTimeout: timeout,
-		ImageJobEnabled:  env.String(env.ImageProcessingJobEnabled, "true") == "true",
+		ImageJobEnabled:  env.IsTrue(env.ImageProcessingJobEnabled),
 		ImageJobCron:     env.String(env.ImageProcessingJobCron, "0 0 * * *"),
 	}
 	if cfg.ImageJobEnabled {

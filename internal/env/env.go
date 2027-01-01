@@ -26,7 +26,7 @@ const (
 )
 
 const (
-	ImageProcessingJobEnabled = "IMAGE_PROCESSING_JOB_ENABLED" // default true
+	ImageProcessingJobEnabled = "IMAGE_PROCESSING_JOB_ENABLED" // "true" turns the nightly job on
 	ImageProcessingJobCron    = "IMAGE_PROCESSING_JOB_CRON"    // in Belgian time, default every night at midnight
 )
 
